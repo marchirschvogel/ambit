@@ -68,7 +68,7 @@ def test_main():
         "quad_degree": 5,
         "momentum_formulation": "advective",  # advective (default), conservative
         "stabilization": {
-            "scheme": "rbvms",
+            "types": {"supg": True, "pspg": True, "lsic": True, "cross": True, "reysub": True},
             "stab_params": "dt_vel_visc",
         },
     }

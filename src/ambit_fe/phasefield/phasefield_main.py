@@ -529,6 +529,9 @@ class PhasefieldProblem(problem_base):
 
         # advection stabilization for the phase field
         if self.stabilization is not None:
+            stab_types = self.stabilization.get("types", {"supg": True})
+            self.have_supg = stab_types.get("supg", True)
+
             self.scheme_type = self.stabilization.get("scheme_type", {"res_phi": "full"})
             # how to choose stabilization parameters: spatially constant, or depending on v, dt, eta
             stab_params = self.stabilization.get("stab_params", "const")
@@ -542,47 +545,47 @@ class PhasefieldProblem(problem_base):
             dscales = self.stabilization.get("dscales", {"supg": 1.0})
             self.scale_supg = dscales.get("supg", 1.0)
 
-            if self.stabilization["scheme"] == "supg":
-                for n, M in enumerate(self.domain_ids):
-                    if stab_params=="const":
-                        self.tau_m = h / vscale
-                        self.tau_m_old, self.tau_m_mid = self.tau_m, self.tau_m
-                    elif stab_params=="dt_vel":
-                        if self.is_ale:
-                            v_eff = self.fluidvar["v"] - self.alevar["w"]
-                            v_eff_old = self.fluidvar["v_old"] - self.alevar["w_old"]
-                            v_eff_mid = self.fluidvar["v_mid"] - self.alevar["w_mid"]
-                        else:
-                            v_eff = self.fluidvar["v"]
-                            v_eff_old = self.fluidvar["v_old"]
-                            v_eff_mid = self.fluidvar["v_mid"]
-                        # directly use squared vel norm since the norm gets squared anyway
-                        v_eff_norm_sq = ufl.dot(v_eff, v_eff)
-                        v_eff_norm_sq_old = ufl.dot(v_eff_old, v_eff_old)
-                        v_eff_norm_sq_mid = ufl.dot(v_eff_mid, v_eff_mid)
-
-                        cscales = self.stabilization.get("cscales", {"ct": 2.0, "cv": 2.0})
-                        self.tau_base = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq / h**2.0) ) ** (-1.0/2.0)
-                        self.tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) ) ** (-1.0/2.0)
-                        self.tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) ) ** (-1.0/2.0)
-
-                        self.tau_m = self.tau_base
-                        self.tau_m_old = self.tau_base_old
-                        self.tau_m_mid = self.tau_base_mid
+            for n, M in enumerate(self.domain_ids):
+                if stab_params=="const":
+                    self.tau_m = h / vscale
+                    self.tau_m_old, self.tau_m_mid = self.tau_m, self.tau_m
+                elif stab_params=="dt_vel":
+                    if self.is_ale:
+                        v_eff = self.fluidvar["v"] - self.alevar["w"]
+                        v_eff_old = self.fluidvar["v_old"] - self.alevar["w_old"]
+                        v_eff_mid = self.fluidvar["v_mid"] - self.alevar["w_mid"]
                     else:
-                        raise ValueError("Unknown value for 'stab_params'. Choose either 'const' or 'dt_vel'.")
+                        v_eff = self.fluidvar["v"]
+                        v_eff_old = self.fluidvar["v_old"]
+                        v_eff_mid = self.fluidvar["v_mid"]
+                    # directly use squared vel norm since the norm gets squared anyway
+                    v_eff_norm_sq = ufl.dot(v_eff, v_eff)
+                    v_eff_norm_sq_old = ufl.dot(v_eff_old, v_eff_old)
+                    v_eff_norm_sq_mid = ufl.dot(v_eff_mid, v_eff_mid)
 
-                    if self.scheme_type["res_phi"] == "full":
-                        residual_phi_strong = self.vf.res_phi_strong(self.Jphidot, self.phi, self.ma[n].diffusive_flux(self.mu, self.phi, p=self.fluidvar["p"], F=self.alevar["Fale"], alpha=self.fluidvar["alpha"][n]), v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
-                        residual_phi_strong_old = self.vf.res_phi_strong(self.Jphidot_old, self.phi_old, self.ma[n].diffusive_flux(self.mu_old, self.phi_old, p=self.fluidvar["p_old"], F=self.alevar["Fale_old"], alpha=self.fluidvar["alpha_old"][n]), v=self.fluidvar["v_old"], w=self.alevar["w_old"], F=self.alevar["Fale_old"])
-                        residual_phi_strong_mid = self.vf.res_phi_strong(self.Jphidot_mid, self.phi_mid, self.ma[n].diffusive_flux(self.mu_mid, self.phi_mid, p=self.fluidvar["p_mid"], F=self.alevar["Fale_mid"], alpha=self.fluidvar["alpha_mid"][n]), v=self.fluidvar["v_mid"], w=self.alevar["w_mid"], F=self.alevar["Fale_mid"])
-                    elif self.scheme_type["res_phi"] == "reduced":  # only advection term
-                        residual_phi_strong = self.vf.res_phi_strong_advec(self.phi, v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
-                        residual_phi_strong_old = self.vf.res_phi_strong_advec(self.phi_old, v=self.fluidvar["v_old"], w=self.alevar["w_old"], F=self.alevar["Fale_old"])
-                        residual_phi_strong_mid = self.vf.res_phi_strong_advec(self.phi_mid, v=self.fluidvar["v_mid"], w=self.alevar["w_mid"], F=self.alevar["Fale_mid"])
-                    else:
-                        raise ValueError("Unknown scheme type for momentum residual. Choose either 'full' or 'reduced'.")
+                    cscales = self.stabilization.get("cscales", {"ct": 2.0, "cv": 2.0})
+                    self.tau_base = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq / h**2.0) ) ** (-1.0/2.0)
+                    self.tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) ) ** (-1.0/2.0)
+                    self.tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) ) ** (-1.0/2.0)
 
+                    self.tau_m = self.tau_base
+                    self.tau_m_old = self.tau_base_old
+                    self.tau_m_mid = self.tau_base_mid
+                else:
+                    raise ValueError("Unknown value for 'stab_params'. Choose either 'const' or 'dt_vel'.")
+
+                if self.scheme_type["res_phi"] == "full":
+                    residual_phi_strong = self.vf.res_phi_strong(self.Jphidot, self.phi, self.ma[n].diffusive_flux(self.mu, self.phi, p=self.fluidvar["p"], F=self.alevar["Fale"], alpha=self.fluidvar["alpha"][n]), v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
+                    residual_phi_strong_old = self.vf.res_phi_strong(self.Jphidot_old, self.phi_old, self.ma[n].diffusive_flux(self.mu_old, self.phi_old, p=self.fluidvar["p_old"], F=self.alevar["Fale_old"], alpha=self.fluidvar["alpha_old"][n]), v=self.fluidvar["v_old"], w=self.alevar["w_old"], F=self.alevar["Fale_old"])
+                    residual_phi_strong_mid = self.vf.res_phi_strong(self.Jphidot_mid, self.phi_mid, self.ma[n].diffusive_flux(self.mu_mid, self.phi_mid, p=self.fluidvar["p_mid"], F=self.alevar["Fale_mid"], alpha=self.fluidvar["alpha_mid"][n]), v=self.fluidvar["v_mid"], w=self.alevar["w_mid"], F=self.alevar["Fale_mid"])
+                elif self.scheme_type["res_phi"] == "reduced":  # only advection term
+                    residual_phi_strong = self.vf.res_phi_strong_advec(self.phi, v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
+                    residual_phi_strong_old = self.vf.res_phi_strong_advec(self.phi_old, v=self.fluidvar["v_old"], w=self.alevar["w_old"], F=self.alevar["Fale_old"])
+                    residual_phi_strong_mid = self.vf.res_phi_strong_advec(self.phi_mid, v=self.fluidvar["v_mid"], w=self.alevar["w_mid"], F=self.alevar["Fale_mid"])
+                else:
+                    raise ValueError("Unknown scheme type for momentum residual. Choose either 'full' or 'reduced'.")
+
+                if self.have_supg:
                     self.phase_field += self.vf.stab_supg(
                         self.scale_supg,
                         self.fluidvar["v"],
@@ -610,8 +613,6 @@ class PhasefieldProblem(problem_base):
                         w=self.alevar["w_mid"],
                         F=self.alevar["Fale_mid"],
                     )
-            else:
-                raise ValueError("Unknown stabilization scheme!")
 
         if self.ti.res_eval == "trap":
             # phase field residual

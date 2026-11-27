@@ -188,213 +188,66 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                 self.capillary_force_old += self.pbf.vf.capillary_force(self.pbp.phi_old, self.pbp.mu_old, self.pbf.dx(M), F=self.pbf.alevar["Fale_old"])
                 self.capillary_force_mid += self.pbf.vf.capillary_force(self.pbf.phasevar["phi_mid"], self.pbf.phasevar["mu_mid"], self.pbf.dx(M), F=self.pbf.alevar["Fale_mid"])
 
-        # in case fluid uses stabilization, collect the strong capillary forms to add later to SUPG/PSPG
+        # in case fluid uses stabilization, collect additional LSIC terms (capillary force contributions handled already inside fluid...)
         if self.pbf.stabilization is not None:
-            if self.pbf.scheme_type["res_v"] == "full" or self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk":
-                self.deltaW_int_stabcap, self.deltaW_int_stabcap_old, self.deltaW_int_stabcap_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
+            if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk"):
                 self.deltaW_int_stabredch, self.deltaW_int_stabredch_old, self.deltaW_int_stabredch_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
-                self.deltaW_p_stabcap, self.deltaW_p_stabcap_old, self.deltaW_p_stabcap_mid = [None]*self.pbf.num_domains, [None]*self.pbf.num_domains, [None]*self.pbf.num_domains
                 for n, M in enumerate(self.pbf.domain_ids):
                     if self.pbf.num_dupl == 1:
                         j = 0
                     else:
                         j = n
-                    if self.capillary_force_from_korteweg_stress:  # NOTE: Sign is positive, since non-integrated by parts div(sigma_korteweg) is added!
-                        f_cap = self.pbf.vf.korteweg_stress(self.pbp.phi, self.pbp.mu, self.pbp.ma[n].driv_force(self.pbp.phi, returnquantity="pot"), self.pbp.kappa[n], self.pbf.dx(M), F=self.pbf.alevar["Fale"], return_type="strong")
-                        f_cap_old = self.pbf.vf.korteweg_stress(self.pbp.phi_old, self.pbp.mu_old, self.pbp.ma[n].driv_force(self.pbp.phi_old, returnquantity="pot"), self.pbp.kappa[n], self.pbf.dx(M), F=self.pbf.alevar["Fale_old"], return_type="strong")
-                        f_cap_mid = self.pbf.vf.korteweg_stress(self.pbf.phasevar["phi_mid"], self.pbf.phasevar["mu_mid"], self.pbp.ma[n].driv_force(self.pbf.phasevar["phi_mid"], returnquantity="pot"), self.pbp.kappa[n], self.pbf.dx(M), F=self.pbf.alevar["Fale_mid"], return_type="strong")
+                    if self.pbf.scheme_type["res_p"] == "full":
+                        res_p_ch = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), F=self.pbf.alevar["Fale"])
+                        res_p_ch_old = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_old[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), F=self.pbf.alevar["Fale_old"])
+                        res_p_ch_mid = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_mid[n], self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), F=self.pbf.alevar["Fale_mid"])
                     else:
-                        f_cap = self.pbf.vf.capillary_force(self.pbp.phi, self.pbp.mu, self.pbf.dx(M), F=self.pbf.alevar["Fale"], return_type="strong")
-                        f_cap_old = self.pbf.vf.capillary_force(self.pbp.phi_old, self.pbp.mu_old, self.pbf.dx(M), F=self.pbf.alevar["Fale_old"], return_type="strong")
-                        f_cap_mid = self.pbf.vf.capillary_force(self.pbf.phasevar["phi_mid"], self.pbf.phasevar["mu_mid"], self.pbf.dx(M), F=self.pbf.alevar["Fale_mid"], return_type="strong")
+                        res_p_ch = ufl.as_ufl(0)
+                        res_p_ch_old = ufl.as_ufl(0)
+                        res_p_ch_mid = ufl.as_ufl(0)
+                    rho = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c)
+                    rho_old = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c_old)
+                    rho_mid = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c_mid)
+                    drho = ufl.diff(rho, self.pbp.phi)
+                    drho_old = ufl.diff(rho_old, self.pbp.phi_old)
+                    drho_mid = ufl.diff(rho_mid, self.pbf.phasevar["phi_mid"])
 
-                    if self.pbf.scheme_type["res_v"] == "full":
-                        # SUPG
-                        self.deltaW_int_stabcap += self.pbf.vf.stab_supg(
-                            self.pbf.scale_supg,
-                            self.pbf.v,
-                            self.pbf.var_v,
-                            f_cap,
-                            self.pbf.tau_m[n],
-                            self.pbf.dx(M),
-                            w=self.pbf.alevar["w"],
-                            F=self.pbf.alevar["Fale"],
-                            symmetric=self.pbf.stab_symm,
-                        )
-                        self.deltaW_int_stabcap_old += self.pbf.vf.stab_supg(
-                            self.pbf.scale_supg,
-                            self.pbf.v_old,
-                            self.pbf.var_v,
-                            f_cap_old,
-                            self.pbf.tau_m_old[n],
-                            self.pbf.dx(M),
-                            w=self.pbf.alevar["w_old"],
-                            F=self.pbf.alevar["Fale_old"],
-                            symmetric=self.pbf.stab_symm,
-                        )
-                        self.deltaW_int_stabcap_mid += self.pbf.vf.stab_supg(
-                            self.pbf.scale_supg,
-                            self.pbf.vel_mid,
-                            self.pbf.var_v,
-                            f_cap_mid,
-                            self.pbf.tau_m_mid[n],
-                            self.pbf.dx(M),
-                            w=self.pbf.alevar["w_mid"],
-                            F=self.pbf.alevar["Fale_mid"],
-                            symmetric=self.pbf.stab_symm,
-                        )
-                        # PSPG (pressure-stabilizing Petrov-Galerkin) for Navier-Stokes and Stokes
-                        self.deltaW_p_stabcap[n] = self.pbf.vf.stab_pspg(
-                            self.pbf.scale_pspg,
-                            self.pbf.var_p_[j],
-                            f_cap,
-                            self.pbf.tau_m[n],
-                            self.pbf.rho[n],
-                            self.pbf.dx_p[j](M),
-                            F=self.pbf.alevar["Fale"],
-                        )
-                        self.deltaW_p_stabcap_old[n] = self.pbf.vf.stab_pspg(
-                            self.pbf.scale_pspg,
-                            self.pbf.var_p_[j],
-                            f_cap_old,
-                            self.pbf.tau_m_old[n],
-                            self.pbf.rho[n],
-                            self.pbf.dx_p[j](M),
-                            F=self.pbf.alevar["Fale_old"],
-                        )
-                        self.deltaW_p_stabcap_mid[n] = self.pbf.vf.stab_pspg(
-                            self.pbf.scale_pspg,
-                            self.pbf.var_p_[j],
-                            f_cap_mid,
-                            self.pbf.tau_m_mid[n],
-                            self.pbf.rho[n],
-                            self.pbf.dx_p[j](M),
-                            F=self.pbf.alevar["Fale_mid"],
-                        )
-                        # add extra terms (cross and Reynolds subgrid stresses) from residual-based
-                        # variational multiscale scheme (RBVMS)
-                        if self.pbf.stabilization["scheme"] == "rbvms":
-                            # cross-stress
-                            self.deltaW_int_stabcap += self.pbf.vf.stab_cross(
-                                self.pbf.scale_cross,
-                                self.pbf.v,
-                                self.pbf.var_v,
-                                f_cap,
-                                self.pbf.tau_m[n],
-                                self.pbf.dx(M),
-                                w=self.pbf.alevar["w"],
-                                F=self.pbf.alevar["Fale"],
-                                chi=self.pbf.chi_m,
-                            )
-                            self.deltaW_int_stabcap_old += self.pbf.vf.stab_cross(
-                                self.pbf.scale_cross,
-                                self.pbf.v_old,
-                                self.pbf.var_v,
-                                f_cap_old,
-                                self.pbf.tau_m_old[n],
-                                self.pbf.dx(M),
-                                w=self.pbf.alevar["w_old"],
-                                F=self.pbf.alevar["Fale_old"],
-                                chi=self.pbf.chi_m_old,
-                            )
-                            self.deltaW_int_stabcap_mid += self.pbf.vf.stab_cross(
-                                self.pbf.scale_cross,
-                                self.pbf.vel_mid,
-                                self.pbf.var_v,
-                                f_cap_mid,
-                                self.pbf.tau_m_mid[n],
-                                self.pbf.dx(M),
-                                w=self.pbf.alevar["w_mid"],
-                                F=self.pbf.alevar["Fale_mid"],
-                                chi=self.pbf.chi_m_mid,
-                            )
-                            # Reynolds subgrid stress
-                            self.deltaW_int_stabcap += self.pbf.vf.stab_reysub(
-                                self.pbf.scale_reysub,
-                                self.pbf.rho[n],
-                                self.pbf.var_v,
-                                f_cap,
-                                self.pbf.tau_m[n],
-                                self.pbf.dx(M),
-                                w=self.pbf.alevar["w"],
-                                F=self.pbf.alevar["Fale"],
-                                chi=self.pbf.chi_m,
-                            )
-                            self.deltaW_int_stabcap_old += self.pbf.vf.stab_reysub(
-                                self.pbf.scale_reysub,
-                                self.pbf.rho[n],
-                                self.pbf.var_v,
-                                f_cap_old,
-                                self.pbf.tau_m_old[n],
-                                self.pbf.dx(M),
-                                w=self.pbf.alevar["w_old"],
-                                F=self.pbf.alevar["Fale_old"],
-                                chi=self.pbf.chi_m_old,
-                            )
-                            self.deltaW_int_stabcap_mid += self.pbf.vf.stab_reysub(
-                                self.pbf.scale_reysub,
-                                self.pbf.rho[n],
-                                self.pbf.var_v,
-                                f_cap_mid,
-                                self.pbf.tau_m_mid[n],
-                                self.pbf.dx(M),
-                                w=self.pbf.alevar["w_mid"],
-                                F=self.pbf.alevar["Fale_mid"],
-                                chi=self.pbf.chi_m_mid,
-                            )
-                    if self.pbf.continuity_formulation=="reduced":
-                        if self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk":
-                            if self.pbf.scheme_type["res_p"] == "full":
-                                res_p_ch = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), F=self.pbf.alevar["Fale"])
-                                res_p_ch_old = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_old[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), F=self.pbf.alevar["Fale_old"])
-                                res_p_ch_mid = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_mid[n], self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), F=self.pbf.alevar["Fale_mid"])
-                            else:
-                                res_p_ch = ufl.as_ufl(0)
-                                res_p_ch_old = ufl.as_ufl(0)
-                                res_p_ch_mid = ufl.as_ufl(0)
-                            rho = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c)
-                            rho_old = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c_old)
-                            rho_mid = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c_mid)
-                            drho = ufl.diff(rho, self.pbp.phi)
-                            drho_old = ufl.diff(rho_old, self.pbp.phi_old)
-                            drho_mid = ufl.diff(rho_mid, self.pbf.phasevar["phi_mid"])
+                    rho_bar = sum(self.pbf.rho[n]) / len(self.pbf.rho[n])
 
-                            rho_bar = sum(self.pbf.rho[n]) / len(self.pbf.rho[n])
+                    Jphidot_mid_fluid = self.pbf.timefac_m * self.pbp.Jphidot + (1.0 - self.pbf.timefac_m) * self.pbp.Jphidot_old  # NOTE: Need fluid midpoint here!
+                    res_phi_strong = self.pbp.vf.res_phi_strong(self.pbp.Jphidot, self.pbp.phi, self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), v=self.pbf.v, w=self.pbf.alevar["w"], F=self.pbf.alevar["Fale"])
+                    res_phi_strong_old = self.pbp.vf.res_phi_strong(self.pbp.Jphidot_old, self.pbp.phi_old, self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), v=self.pbf.v_old, w=self.pbf.alevar["w_old"], F=self.pbf.alevar["Fale_old"])
+                    res_phi_strong_mid = self.pbp.vf.res_phi_strong(Jphidot_mid_fluid, self.pbp.phi_mid, self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), v=self.pbf.vel_mid, w=self.pbf.alevar["w_mid"], F=self.pbf.alevar["Fale_mid"])
 
-                            Jphidot_mid_fluid = self.pbf.timefac_m * self.pbp.Jphidot + (1.0 - self.pbf.timefac_m) * self.pbp.Jphidot_old  # NOTE: Need fluid midpoint here!
-                            res_phi_strong = self.pbp.vf.res_phi_strong(self.pbp.Jphidot, self.pbp.phi, self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), v=self.pbf.v, w=self.pbf.alevar["w"], F=self.pbf.alevar["Fale"])
-                            res_phi_strong_old = self.pbp.vf.res_phi_strong(self.pbp.Jphidot_old, self.pbp.phi_old, self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), v=self.pbf.v_old, w=self.pbf.alevar["w_old"], F=self.pbf.alevar["Fale_old"])
-                            res_phi_strong_mid = self.pbp.vf.res_phi_strong(Jphidot_mid_fluid, self.pbp.phi_mid, self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), v=self.pbf.vel_mid, w=self.pbf.alevar["w_mid"], F=self.pbf.alevar["Fale_mid"])
+                    self.deltaW_int_stabredch += self.pbf.vf.stab_lsic(
+                        self.pbf.scale_lsic,
+                        self.pbf.var_v,
+                        res_p_ch + (drho/rho_bar) * res_phi_strong,
+                        self.pbf.tau_c[n],
+                        self.pbf.rho[n],
+                        self.pbf.dx(M),
+                        F=self.pbf.alevar["Fale"],
+                    )
+                    self.deltaW_int_stabredch_old += self.pbf.vf.stab_lsic(
+                        self.pbf.scale_lsic,
+                        self.pbf.var_v,
+                        res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old,
+                        self.pbf.tau_c_old[n],
+                        self.pbf.rho[n],
+                        self.pbf.dx(M),
+                        F=self.pbf.alevar["Fale_old"],
+                    )
+                    self.deltaW_int_stabredch_mid += self.pbf.vf.stab_lsic(
+                        self.pbf.scale_lsic,
+                        self.pbf.var_v,
+                        res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid,
+                        self.pbf.tau_c_mid[n],
+                        self.pbf.rho[n],
+                        self.pbf.dx(M),
+                        F=self.pbf.alevar["Fale_mid"],
+                    )
 
-                            self.deltaW_int_stabredch += self.pbf.vf.stab_lsic(
-                                self.pbf.scale_lsic,
-                                self.pbf.var_v,
-                                res_p_ch + (drho/rho_bar) * res_phi_strong,
-                                self.pbf.tau_c[n],
-                                self.pbf.rho[n],
-                                self.pbf.dx(M),
-                                F=self.pbf.alevar["Fale"],
-                            )
-                            self.deltaW_int_stabredch_old += self.pbf.vf.stab_lsic(
-                                self.pbf.scale_lsic,
-                                self.pbf.var_v,
-                                res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old,
-                                self.pbf.tau_c_old[n],
-                                self.pbf.rho[n],
-                                self.pbf.dx(M),
-                                F=self.pbf.alevar["Fale_old"],
-                            )
-                            self.deltaW_int_stabredch_mid += self.pbf.vf.stab_lsic(
-                                self.pbf.scale_lsic,
-                                self.pbf.var_v,
-                                res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid,
-                                self.pbf.tau_c_mid[n],
-                                self.pbf.rho[n],
-                                self.pbf.dx(M),
-                                F=self.pbf.alevar["Fale_mid"],
-                            )
-
-        # add to fluid momentum
+        # add capillary force to fluid momentum
         if self.pbf.ti.res_eval == "trap":
             self.pbf.weakform_v += self.pbf.timefac * self.capillary_force + (1.0 - self.pbf.timefac) * self.capillary_force_old
         if self.pbf.ti.res_eval == "midp":
@@ -402,35 +255,17 @@ class FluidmechanicsMultiphaseProblem(problem_base):
         if self.pbf.ti.res_eval == "back":
             self.pbf.weakform_v += self.capillary_force
 
-        # add missing residual-based stabilization terms - in case full stabilization scheme is used
+        # add missing LSIC term from reduced mass version - in case full stabilization scheme is used
         if self.pbf.stabilization is not None:
-            if self.pbf.scheme_type["res_v"] == "full":
-                if self.pbf.ti.res_eval == "trap":
-                    self.pbf.weakform_v += self.pbf.timefac * self.deltaW_int_stabcap + (1.0 - self.pbf.timefac) * self.deltaW_int_stabcap_old
-                if self.pbf.ti.res_eval == "midp":
-                    self.pbf.weakform_v += self.deltaW_int_stabcap_mid
-                if self.pbf.ti.res_eval == "back":
-                    self.pbf.weakform_v += self.deltaW_int_stabcap
-            # missing LSIC term from reduced mass version
-            if self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk":
-                if self.pbf.continuity_formulation=="reduced": # NOTE: Positive sign, in contrast to weak contribution - integration by parts!
+            if self.pbf.have_lsic:
+                if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk"):
+                    # NOTE: Positive sign, in contrast to weak contribution - integration by parts!
                     if self.pbf.ti.res_eval == "trap":
                         self.pbf.weakform_v += self.pbf.timefac * self.deltaW_int_stabredch + (1.0 - self.pbf.timefac) * self.deltaW_int_stabredch_old
                     if self.pbf.ti.res_eval == "midp":
                         self.pbf.weakform_v += self.deltaW_int_stabredch_mid
                     if self.pbf.ti.res_eval == "back":
                         self.pbf.weakform_v += self.deltaW_int_stabredch
-            if self.pbf.scheme_type["res_v"] == "full":
-                for n, M in enumerate(self.pbf.domain_ids):
-                    if not self.pbf.ti.continuity_at_midpoint:
-                        self.pbf.weakform_p[n] += self.deltaW_p_stabcap[n]
-                    else:
-                        if self.pbf.ti.res_eval == "trap":
-                            self.pbf.weakform_p[n] += (self.pbf.timefac * self.deltaW_p_stabcap[n] + (1.0 - self.pbf.timefac) * self.deltaW_p_stabcap_old[n])
-                        if self.pbf.ti.res_eval == "midp":
-                            self.pbf.weakform_p[n] += self.deltaW_p_stabcap_mid[n]
-                        if self.pbf.ti.res_eval == "back":
-                            self.pbf.weakform_p[n] += self.deltaW_p_stabcap[n]
 
         if self.pbf.continuity_formulation=="reduced":
             self.deltaW_p_ch, self.deltaW_p_ch_old, self.deltaW_p_ch_mid = [], [], []

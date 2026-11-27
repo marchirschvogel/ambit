@@ -110,9 +110,9 @@ def main():
         # stabilization scheme: we make use of a reduced scheme optimized for first-order elements, which does not have
         # the inertia term as well as the divergence term of the viscous stress in the strong residual
         "stabilization": {
-            "scheme": "supg_pspg",  # scheme name
-            "vscale": 1e3,  # velocity scale
+            "types": {"supg": True, "pspg": True, "lsic": True},  # which terms to use - classical SUPG/PSPG and LSIC
             "dscales": {"supg": 1.0, "pspg": 1.0, "lsic": 1.0},  # stabilization parameter scales
+            "vscale": 1e3,  # velocity scale
             "symmetric": True,  # modification to make the effective stress symmetric
             "scheme_type": {"res_v": "reduced", "res_p": "reduced"},
         },

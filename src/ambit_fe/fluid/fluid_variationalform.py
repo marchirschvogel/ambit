@@ -116,17 +116,17 @@ class variationalform(variationalform_base):
         """
         return ufl.inner(alpha*Jflux, ufl.grad(var_p)) * ddomain
 
-    def res_v_strong_navierstokes_transient(self, amom, v, rho, rhodot, sig, fbody, w=None, F=None, chi=None):
-        return self.f_inert_strong_navierstokes_transient(amom, v, rho, rhodot, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_navierstokes_transient(self, amom, v, rho, rhodot, sig, fsource, w=None, F=None, chi=None):
+        return self.f_inert_strong_navierstokes_transient(amom, v, rho, rhodot, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fsource
 
-    def res_v_strong_navierstokes_steady(self, v, rho, sig, fbody, w=None, F=None, chi=None):
-        return self.f_inert_strong_navierstokes_steady(v, rho, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_navierstokes_steady(self, v, rho, sig, fsource, w=None, F=None, chi=None):
+        return self.f_inert_strong_navierstokes_steady(v, rho, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fsource
 
-    def res_v_strong_stokes_transient(self, amom, v, rho, sig, fbody, w=None, F=None, chi=None):
-        return self.f_inert_strong_stokes_transient(amom, rho, chi=chi) - self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_stokes_transient(self, amom, v, rho, sig, fsource, w=None, F=None, chi=None):
+        return self.f_inert_strong_stokes_transient(amom, rho, chi=chi) - self.f_stress_strong(sig, F=F) - fsource
 
-    def res_v_strong_stokes_steady(self, rho, sig, fbody, F=None):
-        return -self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_stokes_steady(self, rho, sig, fsource, F=None):
+        return -self.f_stress_strong(sig, F=F) - fsource
 
     def f_inert_strong_navierstokes_transient(self, amom, v, rho, rhodot, w=None, F=None, chi=None):
         rho_ = self.get_density(rho, chi=chi)
@@ -216,12 +216,12 @@ class variationalform(variationalform_base):
         else:
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_v) * v, res_v_strong) * ddomain
 
-    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None):
+    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None):
         if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         elif self.continuity_formulation=="reduced":
-            rho_ = sum(rho) / len(rho)
-            return sc * (1.0/rho_)*ufl.dot(tau_m * ufl.grad(tstfnc_p), res_v_strong) * ddomain
+            rho_bar = sum(rho) / len(rho)
+            return sc * (1.0/rho_bar)*ufl.dot(tau_m * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
 
@@ -229,8 +229,8 @@ class variationalform(variationalform_base):
         if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
             return sc * tau_c * ufl.div(tstfnc_v) * res_p_strong * ddomain
         elif self.continuity_formulation=="reduced":
-            rho_ = sum(rho) / len(rho)
-            return sc * tau_c * ufl.div(tstfnc_v) * rho_ * res_p_strong * ddomain
+            rho_bar = sum(rho) / len(rho)
+            return sc * tau_c * ufl.div(tstfnc_v) * rho_bar * res_p_strong * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
 
@@ -264,6 +264,16 @@ class variationalform(variationalform_base):
     ):
         rho_ = self.get_density(rho, chi=chi)
         return -sc * tau_m**2.0 / (rho_) * ufl.inner(ufl.grad(tstfnc_v), ufl.outer(res_v_strong, res_v_strong)) * ddomain
+
+    def stab_cip(self, sc, tau_cip, rho, p, tstfnc_p, dboundary, F=None, chi=None):
+        rho_ = self.get_density(rho, chi=chi)
+        if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
+            rho_bar = sum(rho) / len(rho)
+            return sc * ufl.avg(rho_bar*tau_cip/rho_) * ufl.jump(ufl.grad(p), self.n0) * ufl.jump(ufl.grad(tstfnc_p), self.n0) * dboundary
+        elif self.continuity_formulation=="reduced":
+            return sc * ufl.avg(tau_cip/rho_) * ufl.jump(ufl.grad(p), self.n0) * ufl.jump(ufl.grad(tstfnc_p), self.n0) * dboundary
+        else:
+            raise ValueError("Unknown fluid continuity formulation!")
 
     def acc_momentum_dt(self, a, v, rho, w=None, F=None, phi=None, chi=None, phidot=None):
         rho_ = self.get_density(rho, chi=chi)
@@ -454,17 +464,17 @@ class variationalform_ale(variationalform):
         """
         return J*ufl.dot(alpha*ufl.inv(F)*Jflux, ufl.grad(var_p)) * ddomain
 
-    def res_v_strong_navierstokes_transient(self, amom, v, rho, rhodot, sig, fbody, w=None, F=None, chi=None):
-        return self.f_inert_strong_navierstokes_transient(amom, v, rho, rhodot, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_navierstokes_transient(self, amom, v, rho, rhodot, sig, fsource, w=None, F=None, chi=None):
+        return self.f_inert_strong_navierstokes_transient(amom, v, rho, rhodot, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fsource
 
-    def res_v_strong_navierstokes_steady(self, v, rho, sig, fbody, w=None, F=None, chi=None):
-        return self.f_inert_strong_navierstokes_steady(v, rho, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_navierstokes_steady(self, v, rho, sig, fsource, w=None, F=None, chi=None):
+        return self.f_inert_strong_navierstokes_steady(v, rho, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fsource
 
-    def res_v_strong_stokes_transient(self, a, v, rho, sig, fbody, w=None, F=None, chi=None):
-        return self.f_inert_strong_stokes_transient(a, v, rho, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_stokes_transient(self, a, v, rho, sig, fsource, w=None, F=None, chi=None):
+        return self.f_inert_strong_stokes_transient(a, v, rho, w=w, F=F, chi=chi) - self.f_stress_strong(sig, F=F) - fsource
 
-    def res_v_strong_stokes_steady(self, rho, sig, fbody, F=None):
-        return -self.f_stress_strong(sig, F=F) - fbody
+    def res_v_strong_stokes_steady(self, rho, sig, fsource, F=None):
+        return -self.f_stress_strong(sig, F=F) - fsource
 
     def f_inert_strong_navierstokes_transient(self, amom, v, rho, rhodot, w=None, F=None, chi=None):
         J = ufl.det(F)
@@ -576,13 +586,13 @@ class variationalform_ale(variationalform):
         else:
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_v) * ufl.inv(F) * vel, res_v_strong) * ddomain
 
-    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None):
+    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None):
         # NOTE: J=det(F) already included in res_v_strong
         if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
             return sc * ufl.dot(tau_m * ufl.inv(F).T * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         elif self.continuity_formulation=="reduced":
-            rho_ = sum(rho) / len(rho)
-            return sc * (1.0/rho_)*ufl.dot(tau_m * ufl.inv(F).T * ufl.grad(tstfnc_p), res_v_strong) * ddomain
+            rho_bar = sum(rho) / len(rho)
+            return sc * (1.0/rho_bar)*ufl.dot(tau_m * ufl.inv(F).T * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
 
@@ -591,8 +601,8 @@ class variationalform_ale(variationalform):
         if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             return sc * tau_c * ufl.inner(ufl.grad(tstfnc_v), ufl.inv(F).T) * res_p_strong * ddomain
         elif self.continuity_formulation=="reduced":
-            rho_ = sum(rho) / len(rho)
-            return sc * tau_c * ufl.inner(ufl.grad(tstfnc_v), ufl.inv(F).T) * rho_ * res_p_strong * ddomain
+            rho_bar = sum(rho) / len(rho)
+            return sc * tau_c * ufl.inner(ufl.grad(tstfnc_v), ufl.inv(F).T) * rho_bar * res_p_strong * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
 
@@ -628,6 +638,21 @@ class variationalform_ale(variationalform):
         J = ufl.det(F)
         rho_ = self.get_density(rho, chi=chi)
         return -sc * tau_m**2.0 / (J*rho_) * ufl.inner(ufl.grad(tstfnc_v) * ufl.inv(F), ufl.outer(res_v_strong, res_v_strong)) * ddomain
+
+    def stab_cip(self, sc, tau_cip, rho, p, tstfnc_p, dboundary, F=None, chi=None):
+        J = ufl.det(F)
+        rho_ = self.get_density(rho, chi=chi)
+        a = ufl.inv(F).T * self.n0
+        a_norm = ufl.sqrt(ufl.inner(a, a))
+        n = a / a_norm
+        J_gamma = J * a_norm
+        if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
+            rho_bar = sum(rho) / len(rho)
+            return sc * ufl.avg(rho_bar*tau_cip/rho_) * ufl.jump(ufl.inv(F).T * ufl.grad(p), n) * ufl.jump(ufl.inv(F).T * ufl.grad(tstfnc_p), n) * J_gamma("+") * dboundary
+        elif self.continuity_formulation=="reduced":
+            return sc * ufl.avg(tau_cip/rho_) * ufl.jump(ufl.inv(F).T * ufl.grad(p), n) * ufl.jump(ufl.inv(F).T * ufl.grad(tstfnc_p), n) * J_gamma("+") * dboundary
+        else:
+            raise ValueError("Unknown fluid continuity formulation!")
 
     def acc_momentum_dt(self, a, v, rho, w=None, F=None, phi=None, chi=None, phidot=None):
         rho_ = self.get_density(rho, chi=chi)

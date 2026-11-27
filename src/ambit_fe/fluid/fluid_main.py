@@ -1499,10 +1499,19 @@ class FluidmechanicsProblem(problem_base):
             + w_robin_valve_mid
         )
 
-        # stabilization
+        # stabilization for equal-order velocity-pressure approximation
         if self.stabilization is not None:
             # should only be used for equal-order approximations
             #assert self.order_vel == self.order_pres
+
+            # general residual-based variational multiscale stabilization: specify which terms to include (defaults to full scheme)
+            stab_types = self.stabilization.get("types", {"supg": True, "pspg": True, "cross": True, "reysub": True, "lsic": True, "cip": False})
+            self.have_supg = stab_types.get("supg", False)
+            self.have_pspg = stab_types.get("pspg", False)
+            self.have_lsic = stab_types.get("lsic", False)
+            self.have_cross = stab_types.get("cross", False)
+            self.have_reysub = stab_types.get("reysub", False)
+            self.have_cip = stab_types.get("cip", False)
 
             # reduced stabiliztion scheme optimized for first-order: missing transient NS term as well as divergence stress term of strong residual
             self.scheme_type = self.stabilization.get("scheme_type", {"res_v": "full", "res_p": "full"})
@@ -1516,416 +1525,430 @@ class FluidmechanicsProblem(problem_base):
 
             self.stab_symm = self.stabilization.get("symmetric", False)
 
-            dscales = self.stabilization.get("dscales", {"supg": 1.0, "pspg": 1.0, "lsic": 1.0, "cross": 1.0, "reysub": 1.0})
+            dscales = self.stabilization.get("dscales", {"supg": 1.0, "pspg": 1.0, "lsic": 1.0, "cross": 1.0, "reysub": 1.0, "cip": 1.0})
             self.scale_supg = dscales.get("supg", 1.0)
             self.scale_pspg = dscales.get("pspg", 1.0)
             self.scale_lsic = dscales.get("lsic", 1.0)
             self.scale_cross = dscales.get("cross", 1.0)
             self.scale_reysub = dscales.get("reysub", 1.0)
+            self.scale_cip = dscales.get("cip", 1.0)
 
             # mask: if True, stabilization is smoothly restricted to bulk fluid in multiphase flow
             self.stab_mask = self.stabilization.get("mask_bulk", {"tau_m": False, "tau_c": False, "eps": 1e-3, "dmin_m": 0.0, "dmin_c": 0.0, "previous_state": False})
+
+            # collect capillary forces for multiphase fluid that enter the strong residual (for stabilization)
+            self.f_cap, f_cap_old, f_cap_mid = [], [], []
+            for n, M in enumerate(self.domain_ids):
+                if self.is_multiphase and self.scheme_type["res_v"] == "full":
+                    self.f_cap.append(self.vf.capillary_force(self.phasevar["phi"], self.phasevar["mu"], self.dx(M), F=self.alevar["Fale"], return_type="strong"))
+                    f_cap_old.append(self.vf.capillary_force(self.phasevar["phi_old"], self.phasevar["mu_old"], self.dx(M), F=self.alevar["Fale_old"], return_type="strong"))
+                    f_cap_mid.append(self.vf.capillary_force(self.phasevar["phi_mid"], self.phasevar["mu_mid"], self.dx(M), F=self.alevar["Fale_mid"], return_type="strong"))
+                else:
+                    self.f_cap.append(ufl.constantvalue.zero(self.dim))
+                    f_cap_old.append(ufl.constantvalue.zero(self.dim))
+                    f_cap_mid.append(ufl.constantvalue.zero(self.dim))
 
             if self.scheme_type["res_v"] == "reduced":
                 assert self.order_vel == 1
                 assert self.order_pres == 1
 
-            # stabilization for equal-order velocity-pressure approximation
-            if self.stabilization is not None:
-                assert(self.stabilization["scheme"] == "supg_pspg" or self.stabilization["scheme"] == "rbvms")
+            # collect stab parameters, n+1 strong residuals, and n+1 masks in lists, since need for access outside of this loop (e.g., power computations of output)
+            self.tau_m, self.tau_m_old, self.tau_m_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
+            self.tau_c, self.tau_c_old, self.tau_c_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
+            self.tau_cip, self.tau_cip_old, self.tau_cip_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
+            self.residual_v_strong, self.residual_p_strong = [None]*self.num_domains, [None]*self.num_domains
+            self.mskm, self.mskc = [None]*self.num_domains, [None]*self.num_domains
 
-                # collect stab parameters, n+1 strong residuals, and n+1 masks in lists, since need for access outside of this loop (e.g., power computations of output)
-                self.tau_m, self.tau_m_old, self.tau_m_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
-                self.tau_c, self.tau_c_old, self.tau_c_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
-                self.residual_v_strong, self.residual_p_strong = [None]*self.num_domains, [None]*self.num_domains
-                self.mskm, self.mskc = [None]*self.num_domains, [None]*self.num_domains
+            for n, M in enumerate(self.domain_ids):
+                if self.num_dupl == 1:
+                    j = 0
+                else:
+                    j = n
 
-                for n, M in enumerate(self.domain_ids):
-                    if self.num_dupl == 1:
-                        j = 0
+                if stab_params=="const":
+                    tau_base = h / vscale
+
+                    self.tau_m[n] = tau_base
+                    self.tau_c[n] = h**2.0 / tau_base
+
+                    self.tau_m_old[n], self.tau_m_mid[n] = self.tau_m[n], self.tau_m[n]
+                    self.tau_c_old[n], self.tau_c_mid[n] = self.tau_c[n], self.tau_c[n]
+                elif stab_params=="dt_vel_visc" or stab_params=="dt_vel":
+                    if self.is_ale:
+                        v_eff = self.v - self.alevar["w"]
+                        v_eff_old = self.v_old - self.alevar["w_old"]
+                        v_eff_mid = self.vel_mid - self.alevar["w_mid"]
                     else:
-                        j = n
+                        v_eff = self.v
+                        v_eff_old = self.v_old
+                        v_eff_mid = self.vel_mid
+                    # directly use squared vel norm since the norm gets squared anyway
+                    v_eff_norm_sq = ufl.dot(v_eff, v_eff)
+                    v_eff_norm_sq_old = ufl.dot(v_eff_old, v_eff_old)
+                    v_eff_norm_sq_mid = ufl.dot(v_eff_mid, v_eff_mid)
 
-                    if stab_params=="const":
-                        tau_base = h / vscale
-
-                        self.tau_m[n] = tau_base
-                        self.tau_c[n] = h**2.0 / tau_base
-
-                        self.tau_m_old[n], self.tau_m_mid[n] = self.tau_m[n], self.tau_m[n]
-                        self.tau_c_old[n], self.tau_c_mid[n] = self.tau_c[n], self.tau_c[n]
-                    elif stab_params=="dt_vel_visc" or stab_params=="dt_vel":
-                        if self.is_ale:
-                            v_eff = self.v - self.alevar["w"]
-                            v_eff_old = self.v_old - self.alevar["w_old"]
-                            v_eff_mid = self.vel_mid - self.alevar["w_mid"]
+                    if stab_params=="dt_vel_visc":
+                        if self.is_multiphase:
+                            eta_eff = self.ma[n].materials["newtonian"]["eta1"] * (1.0 - self.chi_v) + self.ma[n].materials["newtonian"]["eta2"] * self.chi_v
+                            eta_eff_old = self.ma[n].materials["newtonian"]["eta1"] * (1.0 - self.chi_v_old) + self.ma[n].materials["newtonian"]["eta2"] * self.chi_v_old
+                            eta_eff_mid = self.ma[n].materials["newtonian"]["eta1"] * (1.0 - self.chi_v_mid) + self.ma[n].materials["newtonian"]["eta2"] * self.chi_v_mid
                         else:
-                            v_eff = self.v
-                            v_eff_old = self.v_old
-                            v_eff_mid = self.vel_mid
-                        # directly use squared vel norm since the norm gets squared anyway
-                        v_eff_norm_sq = ufl.dot(v_eff, v_eff)
-                        v_eff_norm_sq_old = ufl.dot(v_eff_old, v_eff_old)
-                        v_eff_norm_sq_mid = ufl.dot(v_eff_mid, v_eff_mid)
+                            eta_eff = self.ma[n].materials["newtonian"]["eta"]
+                            eta_eff_old = self.ma[n].materials["newtonian"]["eta"]
+                            eta_eff_mid = self.ma[n].materials["newtonian"]["eta"]
+                        rho_eff = self.vf.get_density(self.rho[n], chi=self.chi_m)
+                        rho_eff_old = self.vf.get_density(self.rho[n], chi=self.chi_m_old)
+                        rho_eff_mid = self.vf.get_density(self.rho[n], chi=self.chi_m_mid)
 
-                        if stab_params=="dt_vel_visc":
-                            if self.is_multiphase:
-                                eta_eff = self.ma[n].materials["newtonian"]["eta1"] * (1.0 - self.chi_v) + self.ma[n].materials["newtonian"]["eta2"] * self.chi_v
-                                eta_eff_old = self.ma[n].materials["newtonian"]["eta1"] * (1.0 - self.chi_v_old) + self.ma[n].materials["newtonian"]["eta2"] * self.chi_v_old
-                                eta_eff_mid = self.ma[n].materials["newtonian"]["eta1"] * (1.0 - self.chi_v_mid) + self.ma[n].materials["newtonian"]["eta2"] * self.chi_v_mid
-                            else:
-                                eta_eff = self.ma[n].materials["newtonian"]["eta"]
-                                eta_eff_old = self.ma[n].materials["newtonian"]["eta"]
-                                eta_eff_mid = self.ma[n].materials["newtonian"]["eta"]
-                            rho_eff = self.vf.get_density(self.rho[n], chi=self.chi_m)
-                            rho_eff_old = self.vf.get_density(self.rho[n], chi=self.chi_m_old)
-                            rho_eff_mid = self.vf.get_density(self.rho[n], chi=self.chi_m_mid)
+                    cscales = self.stabilization.get("cscales", {"ct": 2.0, "cv": 2.0, "cnu": 4.0})
+                    if stab_params=="dt_vel":
+                        tau_base = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq / h**2.0) ) ** (-1.0/2.0)
+                        tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) ) ** (-1.0/2.0)
+                        tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) ) ** (-1.0/2.0)
+                    elif stab_params=="dt_vel_visc":
+                        tau_base = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq / h**2.0) + (cscales["cnu"]*eta_eff / (rho_eff * h**2.0))**2.0 ) ** (-1.0/2.0)
+                        tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) + (cscales["cnu"]*eta_eff_old / (rho_eff_old * h**2.0))**2.0 ) ** (-1.0/2.0)
+                        tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) + (cscales["cnu"]*eta_eff_mid / (rho_eff_mid * h**2.0))**2.0 ) ** (-1.0/2.0)
 
-                        cscales = self.stabilization.get("cscales", {"ct": 2.0, "cv": 2.0, "cnu": 4.0})
-                        if stab_params=="dt_vel":
-                            tau_base = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq / h**2.0) ) ** (-1.0/2.0)
-                            tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) ) ** (-1.0/2.0)
-                            tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) ) ** (-1.0/2.0)
-                        elif stab_params=="dt_vel_visc":
-                            tau_base = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq / h**2.0) + (cscales["cnu"]*eta_eff / (rho_eff * h**2.0))**2.0 ) ** (-1.0/2.0)
-                            tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) + (cscales["cnu"]*eta_eff_old / (rho_eff_old * h**2.0))**2.0 ) ** (-1.0/2.0)
-                            tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) + (cscales["cnu"]*eta_eff_mid / (rho_eff_mid * h**2.0))**2.0 ) ** (-1.0/2.0)
+                    self.tau_m[n] = tau_base
+                    self.tau_c[n] = h**2.0 / tau_base
+                    self.tau_cip[n] = h * tau_base
 
-                        self.tau_m[n] = tau_base
-                        self.tau_c[n] = h**2.0 / tau_base
+                    self.tau_m_old[n] = tau_base_old
+                    self.tau_c_old[n] = h**2.0 / tau_base_old
+                    self.tau_cip_old[n] = h * tau_base_old
 
-                        self.tau_m_old[n] = tau_base_old
-                        self.tau_c_old[n] = h**2.0 / tau_base_old
+                    self.tau_m_mid[n] = tau_base_mid
+                    self.tau_c_mid[n] = h**2.0 / tau_base_mid
+                    self.tau_cip_mid[n] = h * tau_base_mid
+                else:
+                    raise ValueError("Unknown value for 'stab_params'. Choose either 'const', 'dt_vel', or 'dt_vel_visc'.")
 
-                        self.tau_m_mid[n] = tau_base_mid
-                        self.tau_c_mid[n] = h**2.0 / tau_base_mid
+                if self.phasevar["chi"] is not None:
+                    dmin_m = self.stab_mask.get("dmin_m", 0.0)
+                    dmin_c = self.stab_mask.get("dmin_c", 0.0)
+                    eps_msk = self.stab_mask.get("eps", 1e-3)
+                    use_prev_state = self.stab_mask.get("previous_state", False)
+                    # mask that is mostly zero within chi [0,1] and smoothly transits to 1 over eps at interface bounds
+                    self.mskm[n] = self.chi_mask(self.phasevar["chiU"], eps_msk, dmin_m)
+                    mskm_old = self.chi_mask(self.phasevar["chiU_old"], eps_msk, dmin_m)
+                    mskm_mid = self.chi_mask(self.phasevar["chiU_mid"], eps_msk, dmin_m)
+                    self.mskc[n] = self.chi_mask(self.phasevar["chiU"], eps_msk, dmin_c)
+                    mskc_old = self.chi_mask(self.phasevar["chiU_old"], eps_msk, dmin_c)
+                    mskc_mid = self.chi_mask(self.phasevar["chiU_mid"], eps_msk, dmin_c)
+
+                    if self.stab_mask["tau_m"]:
+                        # to decrease degree of nonlinearity, we might want the previous converged step state as a mask
+                        if use_prev_state:
+                            self.tau_m[n] *= mskm_old
+                            self.tau_m_old[n] *= mskm_old
+                            self.tau_m_mid[n] *= mskm_old
+                        else:
+                            self.tau_m[n] *= self.mskm[n]
+                            self.tau_m_old[n] *= mskm_old
+                            self.tau_m_mid[n] *= mskm_mid
+                    if self.stab_mask["tau_c"]:
+                        # to decrease degree of nonlinearity, we might want the previous converged step state as a mask
+                        if use_prev_state:
+                            self.tau_c[n] *= mskc_old
+                            self.tau_c_old[n] *= mskc_old
+                            self.tau_c_mid[n] *= mskc_old
+                        else:
+                            self.tau_c[n] *= self.mskc[n]
+                            self.tau_c_old[n] *= mskc_old
+                            self.tau_c_mid[n] *= mskc_mid
+
+                # strong momentum residuals
+                if self.fluid_governing_type == "navierstokes_transient":
+                    if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
+                        self.residual_v_strong[n] = self.vf.res_v_strong_navierstokes_transient(
+                            self.accmom[n],
+                            self.v,
+                            self.rho[n],
+                            self.Jrhodot_m[n],
+                            self.ma[n].sigma(
+                                self.v,
+                                self.p_[j],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_v,
+                            ),
+                            self.f_body[n]-self.f_cap[n],
+                            w=self.alevar["w"],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        )
+                        residual_v_strong_old = self.vf.res_v_strong_navierstokes_transient(
+                            self.amom_old[n],
+                            self.v_old,
+                            self.rho[n],
+                            self.Jrhodot_m_old[n],
+                            self.ma[n].sigma(
+                                self.v_old,
+                                self.p_old_[j],
+                                F=self.alevar["Fale_old"],
+                                chi=self.chi_v_old,
+                            ),
+                            f_body_old[n]-f_cap_old[n],
+                            w=self.alevar["w_old"],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        )
+                        residual_v_strong_mid = self.vf.res_v_strong_navierstokes_transient(
+                            self.accmom_mid[n],
+                            self.vel_mid,
+                            self.rho[n],
+                            self.Jrhodot_m_mid[n],
+                            self.ma[n].sigma(
+                                self.vel_mid,
+                                self.pf_mid_[j],
+                                F=self.alevar["Fale_mid"],
+                                chi=self.chi_v_mid,
+                            ),
+                            f_body_mid[n]-f_cap_mid[n],
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        )
+                    elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term and no dv/dt term
+                        self.residual_v_strong[n] = self.vf.f_inert_strong_navierstokes_steady(
+                            self.v,
+                            self.rho[n],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
+                        residual_v_strong_old = self.vf.f_inert_strong_navierstokes_steady(
+                            self.v_old,
+                            self.rho[n],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
+                        residual_v_strong_mid = self.vf.f_inert_strong_navierstokes_steady(
+                            self.vel_mid,
+                            self.rho[n],
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        ) + self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"]) - f_body_mid[n] + f_cap_mid[n]
                     else:
-                        raise ValueError("Unknown value for 'stab_params'. Choose either 'const', 'dt_vel', or 'dt_vel_visc'.")
-
-                    if self.phasevar["chi"] is not None:
-                        dmin_m = self.stab_mask.get("dmin_m", 0.0)
-                        dmin_c = self.stab_mask.get("dmin_c", 0.0)
-                        eps_msk = self.stab_mask.get("eps", 1e-3)
-                        use_prev_state = self.stab_mask.get("previous_state", False)
-                        # mask that is mostly zero within chi [0,1] and smoothly transits to 1 over eps at interface bounds
-                        self.mskm[n] = self.chi_mask(self.phasevar["chiU"], eps_msk, dmin_m)
-                        mskm_old = self.chi_mask(self.phasevar["chiU_old"], eps_msk, dmin_m)
-                        mskm_mid = self.chi_mask(self.phasevar["chiU_mid"], eps_msk, dmin_m)
-                        self.mskc[n] = self.chi_mask(self.phasevar["chiU"], eps_msk, dmin_c)
-                        mskc_old = self.chi_mask(self.phasevar["chiU_old"], eps_msk, dmin_c)
-                        mskc_mid = self.chi_mask(self.phasevar["chiU_mid"], eps_msk, dmin_c)
-
-                        if self.stab_mask["tau_m"]:
-                            # to decrease degree of nonlinearity, we might want the previous converged step state as a mask
-                            if use_prev_state:
-                                self.tau_m[n] *= mskm_old
-                                self.tau_m_old[n] *= mskm_old
-                                self.tau_m_mid[n] *= mskm_old
-                            else:
-                                self.tau_m[n] *= self.mskm[n]
-                                self.tau_m_old[n] *= mskm_old
-                                self.tau_m_mid[n] *= mskm_mid
-                        if self.stab_mask["tau_c"]:
-                            # to decrease degree of nonlinearity, we might want the previous converged step state as a mask
-                            if use_prev_state:
-                                self.tau_c[n] *= mskc_old
-                                self.tau_c_old[n] *= mskc_old
-                                self.tau_c_mid[n] *= mskc_old
-                            else:
-                                self.tau_c[n] *= self.mskc[n]
-                                self.tau_c_old[n] *= mskc_old
-                                self.tau_c_mid[n] *= mskc_mid
-
-                    # strong momentum residuals
-                    if self.fluid_governing_type == "navierstokes_transient":
-                        if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
-                            self.residual_v_strong[n] = self.vf.res_v_strong_navierstokes_transient(
-                                self.accmom[n],
+                        raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
+                elif self.fluid_governing_type == "navierstokes_steady":
+                    if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
+                        self.residual_v_strong[n] = self.vf.res_v_strong_navierstokes_steady(
+                            self.v,
+                            self.rho[n],
+                            self.ma[n].sigma(
                                 self.v,
-                                self.rho[n],
-                                self.Jrhodot_m[n],
-                                self.ma[n].sigma(
-                                    self.v,
-                                    self.p_[j],
-                                    F=self.alevar["Fale"],
-                                    chi=self.chi_v,
-                                ),
-                                self.f_body[n],
-                                w=self.alevar["w"],
+                                self.p_[j],
                                 F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            )
-                            residual_v_strong_old = self.vf.res_v_strong_navierstokes_transient(
-                                self.amom_old[n],
+                                chi=self.chi_v,
+                            ),
+                            self.f_body[n]-self.f_cap[n],
+                            w=self.alevar["w"],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        )
+                        residual_v_strong_old = self.vf.res_v_strong_navierstokes_steady(
+                            self.v_old,
+                            self.rho[n],
+                            self.ma[n].sigma(
                                 self.v_old,
-                                self.rho[n],
-                                self.Jrhodot_m_old[n],
-                                self.ma[n].sigma(
-                                    self.v_old,
-                                    self.p_old_[j],
-                                    F=self.alevar["Fale_old"],
-                                    chi=self.chi_v_old,
-                                ),
-                                f_body_old[n],
-                                w=self.alevar["w_old"],
+                                self.p_old_[j],
                                 F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            )
-                            residual_v_strong_mid = self.vf.res_v_strong_navierstokes_transient(
-                                self.accmom_mid[n],
+                                chi=self.chi_v_old,
+                            ),
+                            f_body_old[n]-f_cap_old[n],
+                            w=self.alevar["w_old"],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        )
+                        residual_v_strong_mid = self.vf.res_v_strong_navierstokes_steady(
+                            self.vel_mid,
+                            self.rho[n],
+                            self.ma[n].sigma(
                                 self.vel_mid,
-                                self.rho[n],
-                                self.Jrhodot_m_mid[n],
-                                self.ma[n].sigma(
-                                    self.vel_mid,
-                                    self.pf_mid_[j],
-                                    F=self.alevar["Fale_mid"],
-                                    chi=self.chi_v_mid,
-                                ),
-                                f_body_mid[n],
-                                w=self.alevar["w_mid"],
+                                self.pf_mid_[j],
                                 F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            )
-                        elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term and no dv/dt term
-                            self.residual_v_strong[n] = self.vf.f_inert_strong_navierstokes_steady(
-                                self.v,
-                                self.rho[n],
-                                F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n]
-                            residual_v_strong_old = self.vf.f_inert_strong_navierstokes_steady(
-                                self.v_old,
-                                self.rho[n],
-                                F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n]
-                            residual_v_strong_mid = self.vf.f_inert_strong_navierstokes_steady(
-                                self.vel_mid,
-                                self.rho[n],
-                                w=self.alevar["w_mid"],
-                                F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            ) + self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"]) - f_body_mid[n]
-                        else:
-                            raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
-                    elif self.fluid_governing_type == "navierstokes_steady":
-                        if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
-                            self.residual_v_strong[n] = self.vf.res_v_strong_navierstokes_steady(
-                                self.v,
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.v,
-                                    self.p_[j],
-                                    F=self.alevar["Fale"],
-                                    chi=self.chi_v,
-                                ),
-                                self.f_body[n],
-                                w=self.alevar["w"],
-                                F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            )
-                            residual_v_strong_old = self.vf.res_v_strong_navierstokes_steady(
-                                self.v_old,
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.v_old,
-                                    self.p_old_[j],
-                                    F=self.alevar["Fale_old"],
-                                    chi=self.chi_v_old,
-                                ),
-                                f_body_old[n],
-                                w=self.alevar["w_old"],
-                                F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            )
-                            residual_v_strong_mid = self.vf.res_v_strong_navierstokes_steady(
-                                self.vel_mid,
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.vel_mid,
-                                    self.pf_mid_[j],
-                                    F=self.alevar["Fale_mid"],
-                                    chi=self.chi_v_mid,
-                                ),
-                                f_body_mid[n],
-                                w=self.alevar["w_mid"],
-                                F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            )
-                        elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term
-                            self.residual_v_strong[n] = self.vf.f_inert_strong_navierstokes_steady(
-                                self.v,
-                                self.rho[n],
-                                w=self.alevar["w"],
-                                F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
-                            residual_v_strong_old = self.vf.f_inert_strong_navierstokes_steady(
-                                self.v_old,
-                                self.rho[n],
-                                w=self.alevar["w_old"],
-                                F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"])
-                            residual_v_strong_mid = self.vf.f_inert_strong_navierstokes_steady(
-                                self.vel_mid,
-                                self.rho[n],
-                                w=self.alevar["w_mid"],
-                                F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            ) + self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"])
-                        else:
-                            raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
-                    elif self.fluid_governing_type == "stokes_transient":
-                        if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
-                            self.residual_v_strong[n] = self.vf.res_v_strong_stokes_transient(
-                                self.accmom[n],
-                                self.v,
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.v,
-                                    self.p_[j],
-                                    F=self.alevar["Fale"],
-                                    chi=self.chi_v,
-                                ),
-                                self.f_body[n],
-                                w=self.alevar["w"],
-                                F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            )
-                            residual_v_strong_old = self.vf.res_v_strong_stokes_transient(
-                                self.amom_old[n],
-                                self.v_old,
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.v_old,
-                                    self.p_old_[j],
-                                    F=self.alevar["Fale_old"],
-                                    chi=self.chi_v_old,
-                                ),
-                                f_body_old[n],
-                                w=self.alevar["w_old"],
-                                F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            )
-                            residual_v_strong_mid = self.vf.res_v_strong_stokes_transient(
-                                self.accmom_mid[n],
-                                self.vel_mid,
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.vel_mid,
-                                    self.pf_mid_[j],
-                                    F=self.alevar["Fale_mid"],
-                                    chi=self.chi_v_mid,
-                                ),
-                                f_body_mid[n],
-                                w=self.alevar["w_mid"],
-                                F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            )
-                        elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term
-                            self.residual_v_strong[n] = self.vf.f_inert_strong_stokes_transient(
-                                self.accmom[n],
-                                self.v,
-                                self.rho[n],
-                                w=self.alevar["w"],
-                                F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
-                            residual_v_strong_old = self.vf.f_inert_strong_stokes_transient(
-                                self.amom_old[n],
-                                self.v_old,
-                                self.rho[n],
-                                w=self.alevar["w_old"],
-                                F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"])
-                            residual_v_strong_mid = self.vf.f_inert_strong_stokes_transient(
-                                self.accmom_mid[n],
-                                self.vel_mid,
-                                self.rho[n],
-                                w=self.alevar["w_mid"],
-                                F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            ) + self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"])
-                        else:
-                            raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
-                    elif self.fluid_governing_type == "stokes_steady":
-                        if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
-                            self.residual_v_strong[n] = self.vf.res_v_strong_stokes_steady(
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.v,
-                                    self.p_[j],
-                                    F=self.alevar["Fale"],
-                                    chi=self.chi_v,
-                                ),
-                                self.f_body[n],
-                                F=self.alevar["Fale"],
-                            )
-                            residual_v_strong_old = self.vf.res_v_strong_stokes_steady(
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.v_old,
-                                    self.p_old_[j],
-                                    F=self.alevar["Fale_old"],
-                                    chi=self.chi_v_old,
-                                ),
-                                f_body_old[n],
-                                F=self.alevar["Fale_old"],
-                            )
-                            residual_v_strong_mid = self.vf.res_v_strong_stokes_steady(
-                                self.rho[n],
-                                self.ma[n].sigma(
-                                    self.vel_mid,
-                                    self.pf_mid_[j],
-                                    F=self.alevar["Fale_mid"],
-                                    chi=self.chi_v_mid,
-                                ),
-                                f_body_mid[n],
-                                F=self.alevar["Fale_mid"],
-                            )
-                        elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term
-                            self.residual_v_strong[n] = self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
-                            residual_v_strong_old = self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"])
-                            residual_v_strong_mid = self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"])
-                        else:
-                            raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
+                                chi=self.chi_v_mid,
+                            ),
+                            f_body_mid[n]-f_cap_mid[n],
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        )
+                    elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term
+                        self.residual_v_strong[n] = self.vf.f_inert_strong_navierstokes_steady(
+                            self.v,
+                            self.rho[n],
+                            w=self.alevar["w"],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
+                        residual_v_strong_old = self.vf.f_inert_strong_navierstokes_steady(
+                            self.v_old,
+                            self.rho[n],
+                            w=self.alevar["w_old"],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
+                        residual_v_strong_mid = self.vf.f_inert_strong_navierstokes_steady(
+                            self.vel_mid,
+                            self.rho[n],
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        ) + self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"]) - f_body_mid[n] + f_cap_mid[n]
                     else:
-                        raise ValueError("Unknown fluid_governing_type!")
+                        raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
+                elif self.fluid_governing_type == "stokes_transient":
+                    if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
+                        self.residual_v_strong[n] = self.vf.res_v_strong_stokes_transient(
+                            self.accmom[n],
+                            self.v,
+                            self.rho[n],
+                            self.ma[n].sigma(
+                                self.v,
+                                self.p_[j],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_v,
+                            ),
+                            self.f_body[n]-self.f_cap[n],
+                            w=self.alevar["w"],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        )
+                        residual_v_strong_old = self.vf.res_v_strong_stokes_transient(
+                            self.amom_old[n],
+                            self.v_old,
+                            self.rho[n],
+                            self.ma[n].sigma(
+                                self.v_old,
+                                self.p_old_[j],
+                                F=self.alevar["Fale_old"],
+                                chi=self.chi_v_old,
+                            ),
+                            f_body_old[n]-f_cap_old[n],
+                            w=self.alevar["w_old"],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        )
+                        residual_v_strong_mid = self.vf.res_v_strong_stokes_transient(
+                            self.accmom_mid[n],
+                            self.vel_mid,
+                            self.rho[n],
+                            self.ma[n].sigma(
+                                self.vel_mid,
+                                self.pf_mid_[j],
+                                F=self.alevar["Fale_mid"],
+                                chi=self.chi_v_mid,
+                            ),
+                            f_body_mid[n]-f_cap_mid[n],
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        )
+                    elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term
+                        self.residual_v_strong[n] = self.vf.f_inert_strong_stokes_transient(
+                            self.accmom[n],
+                            self.v,
+                            self.rho[n],
+                            w=self.alevar["w"],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
+                        residual_v_strong_old = self.vf.f_inert_strong_stokes_transient(
+                            self.amom_old[n],
+                            self.v_old,
+                            self.rho[n],
+                            w=self.alevar["w_old"],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
+                        residual_v_strong_mid = self.vf.f_inert_strong_stokes_transient(
+                            self.accmom_mid[n],
+                            self.vel_mid,
+                            self.rho[n],
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        ) + self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"]) - f_body_mid[n] + f_cap_mid[n]
+                    else:
+                        raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
+                elif self.fluid_governing_type == "stokes_steady":
+                    if self.scheme_type["res_v"] == "full" or self.scheme_type["res_v"] == "full_bulk":
+                        self.residual_v_strong[n] = self.vf.res_v_strong_stokes_steady(
+                            self.rho[n],
+                            self.ma[n].sigma(
+                                self.v,
+                                self.p_[j],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_v,
+                            ),
+                            self.f_body[n]-self.f_cap[n],
+                            F=self.alevar["Fale"],
+                        )
+                        residual_v_strong_old = self.vf.res_v_strong_stokes_steady(
+                            self.rho[n],
+                            self.ma[n].sigma(
+                                self.v_old,
+                                self.p_old_[j],
+                                F=self.alevar["Fale_old"],
+                                chi=self.chi_v_old,
+                            ),
+                            f_body_old[n]-f_cap_old[n],
+                            F=self.alevar["Fale_old"],
+                        )
+                        residual_v_strong_mid = self.vf.res_v_strong_stokes_steady(
+                            self.rho[n],
+                            self.ma[n].sigma(
+                                self.vel_mid,
+                                self.pf_mid_[j],
+                                F=self.alevar["Fale_mid"],
+                                chi=self.chi_v_mid,
+                            ),
+                            f_body_mid[n]-f_cap_mid[n],
+                            F=self.alevar["Fale_mid"],
+                        )
+                    elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term
+                        self.residual_v_strong[n] = self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
+                        residual_v_strong_old = self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
+                        residual_v_strong_mid = self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"]) - f_body_mid[n] + f_cap_mid[n]
+                    else:
+                        raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
+                else:
+                    raise ValueError("Unknown fluid_governing_type!")
 
-                    # strong continuity residuals
-                    self.residual_p_strong[n] = self.vf.res_p_strong(
-                        self.v,
-                        self.rho[n],
-                        w=self.alevar["w"],
-                        F=self.alevar["Fale"],
-                        chi=self.chi_c,
-                        rhodot=self.Jrhodot_c[n],
-                    )
-                    residual_p_strong_old = self.vf.res_p_strong(
-                        self.v_old,
-                        self.rho[n],
-                        w=self.alevar["w_old"],
-                        F=self.alevar["Fale_old"],
-                        chi=self.chi_c_old,
-                        rhodot=self.Jrhodot_c_old[n],
-                    )
-                    residual_p_strong_mid = self.vf.res_p_strong(
-                        self.vel_mid,
-                        self.rho[n],
-                        w=self.alevar["w_mid"],
-                        F=self.alevar["Fale_mid"],
-                        chi=self.chi_c_mid,
-                        rhodot=self.Jrhodot_c_mid[n],
-                    )
+                # strong continuity residuals
+                self.residual_p_strong[n] = self.vf.res_p_strong(
+                    self.v,
+                    self.rho[n],
+                    w=self.alevar["w"],
+                    F=self.alevar["Fale"],
+                    chi=self.chi_c,
+                    rhodot=self.Jrhodot_c[n],
+                )
+                residual_p_strong_old = self.vf.res_p_strong(
+                    self.v_old,
+                    self.rho[n],
+                    w=self.alevar["w_old"],
+                    F=self.alevar["Fale_old"],
+                    chi=self.chi_c_old,
+                    rhodot=self.Jrhodot_c_old[n],
+                )
+                residual_p_strong_mid = self.vf.res_p_strong(
+                    self.vel_mid,
+                    self.rho[n],
+                    w=self.alevar["w_mid"],
+                    F=self.alevar["Fale_mid"],
+                    chi=self.chi_c_mid,
+                    rhodot=self.Jrhodot_c_mid[n],
+                )
 
-                    # SUPG (streamline-upwind Petrov-Galerkin) for Navier-Stokes
-                    if (
-                        self.fluid_governing_type == "navierstokes_transient"
-                        or self.fluid_governing_type == "navierstokes_steady"
-                    ):
+                # SUPG (streamline-upwind Petrov-Galerkin) for Navier-Stokes
+                if (
+                    self.fluid_governing_type == "navierstokes_transient"
+                    or self.fluid_governing_type == "navierstokes_steady"
+                ):
+                    if self.have_supg:
                         self.deltaW_int += self.vf.stab_supg(
                             self.scale_supg,
                             self.v,
@@ -1959,77 +1982,78 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale_mid"],
                             symmetric=self.stab_symm,
                         )
-                        # add extra terms (cross and Reynolds subgrid stresses) from residual-based
-                        # variational multiscale scheme (RBVMS)
-                        if self.stabilization["scheme"] == "rbvms":
-                            # cross-stress
-                            self.deltaW_int += self.vf.stab_cross(
-                                self.scale_cross,
-                                self.v,
-                                self.var_v,
-                                self.residual_v_strong[n],
-                                self.tau_m[n],
-                                self.dx(M),
-                                w=self.alevar["w"],
-                                F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            )
-                            self.deltaW_int_old += self.vf.stab_cross(
-                                self.scale_cross,
-                                self.v_old,
-                                self.var_v,
-                                residual_v_strong_old,
-                                self.tau_m_old[n],
-                                self.dx(M),
-                                w=self.alevar["w_old"],
-                                F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            )
-                            self.deltaW_int_mid += self.vf.stab_cross(
-                                self.scale_cross,
-                                self.vel_mid,
-                                self.var_v,
-                                residual_v_strong_mid,
-                                self.tau_m_mid[n],
-                                self.dx(M),
-                                w=self.alevar["w_mid"],
-                                F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            )
-                            # Reynolds subgrid stress
-                            self.deltaW_int += self.vf.stab_reysub(
-                                self.scale_reysub,
-                                self.rho[n],
-                                self.var_v,
-                                self.residual_v_strong[n],
-                                self.tau_m[n],
-                                self.dx(M),
-                                w=self.alevar["w"],
-                                F=self.alevar["Fale"],
-                                chi=self.chi_m,
-                            )
-                            self.deltaW_int_old += self.vf.stab_reysub(
-                                self.scale_reysub,
-                                self.rho[n],
-                                self.var_v,
-                                residual_v_strong_old,
-                                self.tau_m_old[n],
-                                self.dx(M),
-                                w=self.alevar["w_old"],
-                                F=self.alevar["Fale_old"],
-                                chi=self.chi_m_old,
-                            )
-                            self.deltaW_int_mid += self.vf.stab_reysub(
-                                self.scale_reysub,
-                                self.rho[n],
-                                self.var_v,
-                                residual_v_strong_mid,
-                                self.tau_m_mid[n],
-                                self.dx(M),
-                                w=self.alevar["w_mid"],
-                                F=self.alevar["Fale_mid"],
-                                chi=self.chi_m_mid,
-                            )
+
+                    if self.have_cross:
+                        # cross-stress
+                        self.deltaW_int += self.vf.stab_cross(
+                            self.scale_cross,
+                            self.v,
+                            self.var_v,
+                            self.residual_v_strong[n],
+                            self.tau_m[n],
+                            self.dx(M),
+                            w=self.alevar["w"],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        )
+                        self.deltaW_int_old += self.vf.stab_cross(
+                            self.scale_cross,
+                            self.v_old,
+                            self.var_v,
+                            residual_v_strong_old,
+                            self.tau_m_old[n],
+                            self.dx(M),
+                            w=self.alevar["w_old"],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        )
+                        self.deltaW_int_mid += self.vf.stab_cross(
+                            self.scale_cross,
+                            self.vel_mid,
+                            self.var_v,
+                            residual_v_strong_mid,
+                            self.tau_m_mid[n],
+                            self.dx(M),
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        )
+                    if self.have_reysub:
+                        # Reynolds subgrid stress
+                        self.deltaW_int += self.vf.stab_reysub(
+                            self.scale_reysub,
+                            self.rho[n],
+                            self.var_v,
+                            self.residual_v_strong[n],
+                            self.tau_m[n],
+                            self.dx(M),
+                            w=self.alevar["w"],
+                            F=self.alevar["Fale"],
+                            chi=self.chi_m,
+                        )
+                        self.deltaW_int_old += self.vf.stab_reysub(
+                            self.scale_reysub,
+                            self.rho[n],
+                            self.var_v,
+                            residual_v_strong_old,
+                            self.tau_m_old[n],
+                            self.dx(M),
+                            w=self.alevar["w_old"],
+                            F=self.alevar["Fale_old"],
+                            chi=self.chi_m_old,
+                        )
+                        self.deltaW_int_mid += self.vf.stab_reysub(
+                            self.scale_reysub,
+                            self.rho[n],
+                            self.var_v,
+                            residual_v_strong_mid,
+                            self.tau_m_mid[n],
+                            self.dx(M),
+                            w=self.alevar["w_mid"],
+                            F=self.alevar["Fale_mid"],
+                            chi=self.chi_m_mid,
+                        )
+                if self.have_lsic:
                     # LSIC (least-squares on incompressibility constraint) for Navier-Stokes and Stokes
                     self.deltaW_int += self.vf.stab_lsic(
                         self.scale_lsic,
@@ -2058,6 +2082,7 @@ class FluidmechanicsProblem(problem_base):
                         self.dx(M),
                         F=self.alevar["Fale_mid"],
                     )
+                if self.have_pspg:
                     # PSPG (pressure-stabilizing Petrov-Galerkin) for Navier-Stokes and Stokes
                     self.deltaW_p[n] += self.vf.stab_pspg(
                         self.scale_pspg,
@@ -2067,6 +2092,7 @@ class FluidmechanicsProblem(problem_base):
                         self.rho[n],
                         self.dx_p[j](M),
                         F=self.alevar["Fale"],
+                        chi=self.phasevar["chi"],
                     )
                     self.deltaW_p_old[n] += self.vf.stab_pspg(
                         self.scale_pspg,
@@ -2076,6 +2102,7 @@ class FluidmechanicsProblem(problem_base):
                         self.rho[n],
                         self.dx_p[j](M),
                         F=self.alevar["Fale_old"],
+                        chi=self.phasevar["chi_old"],
                     )
                     self.deltaW_p_mid[n] += self.vf.stab_pspg(
                         self.scale_pspg,
@@ -2085,18 +2112,55 @@ class FluidmechanicsProblem(problem_base):
                         self.rho[n],
                         self.dx_p[j](M),
                         F=self.alevar["Fale_mid"],
+                        chi=self.phasevar["chi_mid"],
                     )
 
-                    # now take care of stabilization for the prestress problem (only FrSI)
-                    if self.prestress_initial or self.prestress_initial_only:
-                        residual_p_strong_prestr = self.vf.res_p_strong(
-                            self.v,
-                            self.rho[n],
-                            w=self.alevar["w"],
-                            F=self.alevar["Fale"],
-                            chi=self.chi_c,
-                            rhodot=self.Jrhodot_c[n],
-                        )
+                if self.have_cip:
+                    # Continuous Interior Penalty method for pressure
+                    self.deltaW_p[n] += self.vf.stab_cip(
+                        self.scale_cip,
+                        self.tau_cip[n],
+                        self.rho[n],
+                        self.p_[j],
+                        self.var_p_[j],
+                        self.bmeasures[2],
+                        F=self.alevar["Fale"],
+                        chi=self.phasevar["chi"],
+                    )
+                    # Continuous Interior Penalty method for pressure
+                    self.deltaW_p_old[n] += self.vf.stab_cip(
+                        self.scale_cip,
+                        self.tau_cip_old[n],
+                        self.rho[n],
+                        self.p_old_[j],
+                        self.var_p_[j],
+                        self.bmeasures[2],
+                        F=self.alevar["Fale_old"],
+                        chi=self.phasevar["chi_old"],
+                    )
+                    # Continuous Interior Penalty method for pressure
+                    self.deltaW_p_mid[n] += self.vf.stab_cip(
+                        self.scale_cip,
+                        self.tau_cip_mid[n],
+                        self.rho[n],
+                        self.pf_mid_[j],
+                        self.var_p_[j],
+                        self.bmeasures[2],
+                        F=self.alevar["Fale_mid"],
+                        chi=self.phasevar["chi_mid"],
+                    )
+
+                # now take care of stabilization for the prestress problem (only FrSI)
+                if self.prestress_initial or self.prestress_initial_only:
+                    residual_p_strong_prestr = self.vf.res_p_strong(
+                        self.v,
+                        self.rho[n],
+                        w=self.alevar["w"],
+                        F=self.alevar["Fale"],
+                        chi=self.chi_c,
+                        rhodot=self.Jrhodot_c[n],
+                    )
+                    if self.have_lsic:
                         # LSIC term
                         self.deltaW_prestr_int += self.vf.stab_lsic(
                             self.scale_lsic,
@@ -2107,94 +2171,95 @@ class FluidmechanicsProblem(problem_base):
                             self.dx(M),
                             F=self.alevar["Fale"],
                         )
-                        # get the respective strong residual depending on the prestress kinetic type...
-                        if self.prestress_kinetic == "navierstokes_transient":
-                            if not self.reduced_stab:
-                                residual_v_strong_prestr = self.vf.res_v_strong_navierstokes_transient(
-                                    self.acc_prestr,
+                    # get the respective strong residual depending on the prestress kinetic type...
+                    if self.prestress_kinetic == "navierstokes_transient":
+                        if not self.reduced_stab:
+                            residual_v_strong_prestr = self.vf.res_v_strong_navierstokes_transient(
+                                self.acc_prestr,
+                                self.v,
+                                self.rho[n],
+                                self.Jrhodot_m[n],
+                                self.ma[n].sigma(
                                     self.v,
-                                    self.rho[n],
-                                    self.Jrhodot_m[n],
-                                    self.ma[n].sigma(
-                                        self.v,
-                                        self.p_[j],
-                                        F=self.alevar["Fale"],
-                                        chi=self.chi_v,
-                                    ),
-                                    w=self.alevar["w"],
+                                    self.p_[j],
                                     F=self.alevar["Fale"],
-                                    chi=self.chi_m,
-                                )
-                            else:  # no viscous stress term and no dv/dt term
-                                residual_v_strong_prestr = self.vf.f_inert_strong_navierstokes_steady(
+                                    chi=self.chi_v,
+                                ),
+                                w=self.alevar["w"],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_m,
+                            )
+                        else:  # no viscous stress term and no dv/dt term
+                            residual_v_strong_prestr = self.vf.f_inert_strong_navierstokes_steady(
+                                self.v,
+                                self.rho[n],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_m,
+                            ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
+                    elif self.prestress_kinetic == "navierstokes_steady":
+                        if not self.reduced_stab:
+                            residual_v_strong_prestr = self.vf.res_v_strong_navierstokes_steady(
+                                self.v,
+                                self.rho[n],
+                                self.ma[n].sigma(
                                     self.v,
-                                    self.rho[n],
+                                    self.p_[j],
                                     F=self.alevar["Fale"],
-                                    chi=self.chi_m,
-                                ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
-                        elif self.prestress_kinetic == "navierstokes_steady":
-                            if not self.reduced_stab:
-                                residual_v_strong_prestr = self.vf.res_v_strong_navierstokes_steady(
+                                    chi=self.chi_v,
+                                ),
+                                w=self.alevar["w"],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_m,
+                            )
+                        else:  # no viscous stress term
+                            residual_v_strong_prestr = self.vf.f_inert_strong_navierstokes_steady(
+                                self.v,
+                                self.rho[n],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_m,
+                            ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
+                    elif self.prestress_kinetic == "stokes_transient":
+                        if not self.reduced_stab:
+                            residual_v_strong_prestr = self.vf.res_v_strong_stokes_transient(
+                                self.acc_prestr,
+                                self.v,
+                                self.rho[n],
+                                self.ma[n].sigma(
                                     self.v,
-                                    self.rho[n],
-                                    self.ma[n].sigma(
-                                        self.v,
-                                        self.p_[j],
-                                        F=self.alevar["Fale"],
-                                        chi=self.chi_v,
-                                    ),
-                                    w=self.alevar["w"],
+                                    self.p_[j],
                                     F=self.alevar["Fale"],
-                                    chi=self.chi_m,
-                                )
-                            else:  # no viscous stress term
-                                residual_v_strong_prestr = self.vf.f_inert_strong_navierstokes_steady(
+                                    chi=self.chi_v,
+                                ),
+                                w=self.alevar["w"],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_m,
+                            )
+                        else:  # no viscous stress term
+                            residual_v_strong_prestr = self.vf.f_inert_strong_stokes_transient(
+                                self.acc_prestr,
+                                self.v,
+                                self.rho[n],
+                                w=self.alevar["w"],
+                                F=self.alevar["Fale"],
+                                chi=self.chi_m,
+                            ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
+                    elif self.prestress_kinetic == "none":
+                        if not self.reduced_stab:
+                            residual_v_strong_prestr = self.vf.res_v_strong_stokes_steady(
+                                self.rho[n],
+                                self.ma[n].sigma(
                                     self.v,
-                                    self.rho[n],
+                                    self.p_[j],
                                     F=self.alevar["Fale"],
-                                    chi=self.chi_m,
-                                ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
-                        elif self.prestress_kinetic == "stokes_transient":
-                            if not self.reduced_stab:
-                                residual_v_strong_prestr = self.vf.res_v_strong_stokes_transient(
-                                    self.acc_prestr,
-                                    self.v,
-                                    self.rho[n],
-                                    self.ma[n].sigma(
-                                        self.v,
-                                        self.p_[j],
-                                        F=self.alevar["Fale"],
-                                        chi=self.chi_v,
-                                    ),
-                                    w=self.alevar["w"],
-                                    F=self.alevar["Fale"],
-                                    chi=self.chi_m,
-                                )
-                            else:  # no viscous stress term
-                                residual_v_strong_prestr = self.vf.f_inert_strong_stokes_transient(
-                                    self.acc_prestr,
-                                    self.v,
-                                    self.rho[n],
-                                    w=self.alevar["w"],
-                                    F=self.alevar["Fale"],
-                                    chi=self.chi_m,
-                                ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
-                        elif self.prestress_kinetic == "none":
-                            if not self.reduced_stab:
-                                residual_v_strong_prestr = self.vf.res_v_strong_stokes_steady(
-                                    self.rho[n],
-                                    self.ma[n].sigma(
-                                        self.v,
-                                        self.p_[j],
-                                        F=self.alevar["Fale"],
-                                        chi=self.chi_v,
-                                    ),
-                                    F=self.alevar["Fale"],
-                                )
-                            else:  # no viscous stress term
-                                residual_v_strong_prestr = self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
-                        else:
-                            raise ValueError("Unknown prestress_kinetic option!")
+                                    chi=self.chi_v,
+                                ),
+                                F=self.alevar["Fale"],
+                            )
+                        else:  # no viscous stress term
+                            residual_v_strong_prestr = self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"])
+                    else:
+                        raise ValueError("Unknown prestress_kinetic option!")
+                    if self.have_pspg:
                         # PSPG term
                         self.deltaW_p_prestr[n] += self.vf.stab_pspg(
                             self.scale_pspg,
@@ -2204,8 +2269,10 @@ class FluidmechanicsProblem(problem_base):
                             self.rho[n],
                             self.dx(M),
                             F=self.alevar["Fale"],
+                            chi=self.phasevar["chi"],
                         )
-                        # SUPG term only for kinetic prestress...
+                    if self.have_supg:
+                    # SUPG term only for kinetic prestress...
                         if (
                             self.prestress_kinetic == "navierstokes_transient"
                             or self.prestress_kinetic == "navierstokes_steady"
@@ -2221,9 +2288,6 @@ class FluidmechanicsProblem(problem_base):
                                 F=self.alevar["Fale"],
                                 symmetric=self.stab_symm,
                             )
-
-            else:
-                raise ValueError("Unknown stabilization scheme!")
 
         ### full weakforms
 
@@ -2452,45 +2516,48 @@ class FluidmechanicsProblem(problem_base):
             self.io_field.write_output_timeseries(N, t, "fluid_internal_power_membrane", internal_power_mem)
 
     def compute_stabilization_powers(self, N, t):
-        # NOTE: Currently, only bulk fluid contributions are included here! No capillary forces or other "multiphase" terms...
         p_stab_supg_all, p_stab_lsic_all, p_stab_cross_all, p_stab_reysub_all = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
-        p_stab_pspg_all = [None]*self.num_domains
-
+        p_stab_pspg_all, p_stab_cip_all = [None]*self.num_domains, [None]*self.num_domains
+        # NOTE: residual_p_strong for LSIC currently does not contain reduced continuity terms in case of multiphase flow...
         for n, M in enumerate(self.domain_ids):
             if self.num_dupl == 1:
                 j = 0
             else:
                 j = n
-            p_stab_supg_all += self.vf.stab_supg(
-                self.scale_supg,
-                self.v,
-                self.v,
-                self.residual_v_strong[n],
-                self.tau_m[n],
-                self.dx(M),
-                w=self.alevar["w"],
-                F=self.alevar["Fale"],
-                symmetric=self.stab_symm,
-            )
-            p_stab_pspg_all[n] = self.vf.stab_pspg(
-                self.scale_pspg,
-                self.p_[j],
-                self.residual_v_strong[n],
-                self.tau_m[n],
-                self.rho[n],
-                self.dx_p[j](M),
-                F=self.alevar["Fale"],
-            )
-            p_stab_lsic_all += self.vf.stab_lsic(
-                self.scale_lsic,
-                self.v,
-                self.residual_p_strong[n],
-                self.tau_c[n],
-                self.rho[n],
-                self.dx(M),
-                F=self.alevar["Fale"],
-            )
-            if self.stabilization["scheme"] == "rbvms":
+            if self.have_supg:
+                p_stab_supg_all += self.vf.stab_supg(
+                    self.scale_supg,
+                    self.v,
+                    self.v,
+                    self.residual_v_strong[n],
+                    self.tau_m[n],
+                    self.dx(M),
+                    w=self.alevar["w"],
+                    F=self.alevar["Fale"],
+                    symmetric=self.stab_symm,
+                )
+            if self.have_pspg:
+                p_stab_pspg_all[n] = self.vf.stab_pspg(
+                    self.scale_pspg,
+                    self.p_[j],
+                    self.residual_v_strong[n],
+                    self.tau_m[n],
+                    self.rho[n],
+                    self.dx_p[j](M),
+                    F=self.alevar["Fale"],
+                    chi=self.phasevar["chi"],
+                )
+            if self.have_lsic:
+                p_stab_lsic_all += self.vf.stab_lsic(
+                    self.scale_lsic,
+                    self.v,
+                    self.residual_p_strong[n],
+                    self.tau_c[n],
+                    self.rho[n],
+                    self.dx(M),
+                    F=self.alevar["Fale"],
+                )
+            if self.have_cross:
                 p_stab_cross_all += self.vf.stab_cross(
                     self.scale_cross,
                     self.v,
@@ -2502,6 +2569,7 @@ class FluidmechanicsProblem(problem_base):
                     F=self.alevar["Fale"],
                     chi=self.chi_m,
                 )
+            if self.have_reysub:
                 p_stab_reysub_all += self.vf.stab_reysub(
                     self.scale_reysub,
                     self.rho[n],
@@ -2513,38 +2581,55 @@ class FluidmechanicsProblem(problem_base):
                     F=self.alevar["Fale"],
                     chi=self.chi_m,
                 )
+            if self.have_cip:
+                p_stab_cip_all[n] = self.vf.stab_cip(
+                    self.scale_cip,
+                    self.tau_cip[n],
+                    self.rho[n],
+                    self.p_[j],
+                    self.p_[j],
+                    self.bmeasures[2],
+                    F=self.alevar["Fale"],
+                    chi=self.phasevar["chi"],
+                )
 
-        p_stab_supg = fem.assemble_scalar(fem.form(p_stab_supg_all, entity_maps=self.io.entity_maps))
-        p_stab_supg = self.comm.allgather(p_stab_supg)
-        power_supg = sum(p_stab_supg)
+        if self.have_supg:
+            p_stab_supg = fem.assemble_scalar(fem.form(p_stab_supg_all, entity_maps=self.io.entity_maps))
+            p_stab_supg = self.comm.allgather(p_stab_supg)
+            power_supg = sum(p_stab_supg)
+            self.io_field.write_output_timeseries(N, t, "fluid_power_supg", power_supg)
 
-        self.io_field.write_output_timeseries(N, t, "fluid_power_supg", power_supg)
+        if self.have_pspg:
+            p_stab_pspg_all = sum(p_stab_pspg_all)
+            p_stab_pspg = fem.assemble_scalar(fem.form(p_stab_pspg_all, entity_maps=self.io.entity_maps))
+            p_stab_pspg = self.comm.allgather(p_stab_pspg)
+            power_pspg = sum(p_stab_pspg)
+            self.io_field.write_output_timeseries(N, t, "fluid_power_pspg", power_pspg)
 
-        p_stab_pspg_all = sum(p_stab_pspg_all)
-        p_stab_pspg = fem.assemble_scalar(fem.form(p_stab_pspg_all, entity_maps=self.io.entity_maps))
-        p_stab_pspg = self.comm.allgather(p_stab_pspg)
-        power_pspg = sum(p_stab_pspg)
+        if self.have_lsic:
+            p_stab_lsic = fem.assemble_scalar(fem.form(p_stab_lsic_all, entity_maps=self.io.entity_maps))
+            p_stab_lsic = self.comm.allgather(p_stab_lsic)
+            power_lsic = sum(p_stab_lsic)
+            self.io_field.write_output_timeseries(N, t, "fluid_power_lsic", power_lsic)
 
-        self.io_field.write_output_timeseries(N, t, "fluid_power_pspg", power_pspg)
-
-        p_stab_lsic = fem.assemble_scalar(fem.form(p_stab_lsic_all, entity_maps=self.io.entity_maps))
-        p_stab_lsic = self.comm.allgather(p_stab_lsic)
-        power_lsic = sum(p_stab_lsic)
-
-        self.io_field.write_output_timeseries(N, t, "fluid_power_lsic", power_lsic)
-
-        if self.stabilization["scheme"] == "rbvms":
+        if self.have_cross:
             p_stab_cross = fem.assemble_scalar(fem.form(p_stab_cross_all, entity_maps=self.io.entity_maps))
             p_stab_cross = self.comm.allgather(p_stab_cross)
             power_cross = sum(p_stab_cross)
-
             self.io_field.write_output_timeseries(N, t, "fluid_power_cross", power_cross)
 
+        if self.have_reysub:
             p_stab_reysub = fem.assemble_scalar(fem.form(p_stab_reysub_all, entity_maps=self.io.entity_maps))
             p_stab_reysub = self.comm.allgather(p_stab_reysub)
             power_reysub = sum(p_stab_reysub)
-
             self.io_field.write_output_timeseries(N, t, "fluid_power_reysub", power_reysub)
+
+        if self.have_cip:
+            p_stab_cip_all = sum(p_stab_cip_all)
+            p_stab_cip = fem.assemble_scalar(fem.form(p_stab_cip_all, entity_maps=self.io.entity_maps))
+            p_stab_cip = self.comm.allgather(p_stab_cip)
+            power_cip = sum(p_stab_cip)
+            self.io_field.write_output_timeseries(N, t, "fluid_power_cip", power_cip)
 
     def compute_geometric_conservation_law(self, N, t):  # Not used so far...
         geocons = ufl.as_ufl(0)

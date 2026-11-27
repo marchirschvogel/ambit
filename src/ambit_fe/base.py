@@ -383,9 +383,7 @@ class solver_base:
         self.pb.pbase.n_retry += 1
 
         if self.pb.pbase.n_retry > self.solnln.stepsize_max_adapt:
-            raise RuntimeError(
-                f"Nonlinear solver failed after {self.solnln.stepsize_max_adapt} timestep reductions at step {N}."
-            )
+            raise RuntimeError("Simulation '%s' finally failed after %i timestep reductions at step %i." % (self.pb.pbase.simname, self.solnln.stepsize_max_adapt, N))
 
         # reduce failed step and four subsequent steps
         self.pb.pbase.rebuild_time_grid(
@@ -525,7 +523,8 @@ class solver_base:
                     self.pb.pbase.output_path + "/results_" + self.pb.pbase.simname + "_timestepping_data.txt",
                     mode,
                 )
-                f.write("%.16E %.16E %i\n" % (t, self.pb.pbase.dt, N))
+                # time, step size, step ratio, step
+                f.write("%.16E %.16E %.16E %i\n" % (t, self.pb.pbase.dt, self.pb.pbase.om, N))
                 f.close()
 
     def write_step_time(self, N, t):

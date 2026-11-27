@@ -49,8 +49,8 @@ def test_main():
     FEM_PARAMS_FLUID = {"order_vel": 1,
                         "order_pres": 1,
                         "quad_degree": 5,
-                        'stabilization'  : {'scheme'         : 'supg_pspg',
-                                            'vscale'         : 1.0e1},
+                        "stabilization"  : {"types": {"supg": True, "pspg": True, "lsic": True},
+                                            "vscale": 1.0e1},
                         "momentum_formulation": "conservative",  # irrelevant for steady Stokes
                         "continuity_formulation": "conservative"}
 

@@ -75,7 +75,7 @@ def test_main():
         "momentum_formulation": "conservative",  # advective (default), conservative
         "continuity_formulation": "conservative",
         "stabilization": {
-            "scheme": "supg_pspg",
+            "types": {"supg": True, "pspg": True, "lsic": True},
             "vscale": 1e3,
             "scheme_type": {"res_v": "reduced", "res_p": "reduced"},
         },

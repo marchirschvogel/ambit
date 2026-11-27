@@ -60,7 +60,7 @@ def test_main():
         "quad_degree": 5,
         "momentum_formulation": "advective",  # advective (default), conservative
         "stabilization": {
-            "scheme": "supg_pspg",
+            "types": {"supg": True, "pspg": True, "lsic": True},
             "vscale": 1e3,
             "scheme_type": {"res_v": "reduced", "res_p": "reduced"},
         },

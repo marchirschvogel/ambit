@@ -96,7 +96,7 @@ def test_main():
         "order_pres": 1,
         "quad_degree": 5,
         "stabilization": {
-            "scheme": "supg_pspg",
+            "types": {"supg": True, "pspg": True, "lsic": True},
             "vscale": 1e3,
             "symmetric": False,
             "scheme_type": {"res_v": "full", "res_p": "full"},
