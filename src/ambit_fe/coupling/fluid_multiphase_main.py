@@ -192,6 +192,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
         if self.pbf.stabilization is not None:
             if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk"):
                 self.deltaW_int_stabredch, self.deltaW_int_stabredch_old, self.deltaW_int_stabredch_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
+                self.weakform_stab_rbvms_chcoup, self.weakform_stab_rbvms_chcoup_old, self.weakform_stab_rbvms_chcoup_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
                 for n, M in enumerate(self.pbf.domain_ids):
                     if self.pbf.num_dupl == 1:
                         j = 0
@@ -247,6 +248,41 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         F=self.pbf.alevar["Fale_mid"],
                     )
 
+                    ##### TODO: Interpolate to phasefield midpoints and investigate consistency of this term...
+                    # self.weakform_stab_rbvms_chcoup += self.pbp.vf.stab_rbvms_chcoup(
+                    #     1.0,
+                    #     self.pbp.phi,
+                    #     self.pbf.rho[n],
+                    #     self.pbf.residual_v_strong[n],
+                    #     self.pbf.tau_m[n],
+                    #     self.pbf.dx(M),
+                    #     w=self.pbp.alevar["w"],
+                    #     F=self.pbp.alevar["Fale"],
+                    #     chi=self.pbf.phasevar["chi"],
+                    # )
+                    # self.weakform_stab_rbvms_chcoup_old += self.pbp.vf.stab_rbvms_chcoup(
+                    #     1.0,
+                    #     self.pbp.phi_old,
+                    #     self.pbf.rho[n],
+                    #     self.pbf.residual_v_strong_old[n],
+                    #     self.pbf.tau_m_old[n],
+                    #     self.pbf.dx(M),
+                    #     w=self.pbp.alevar["w_old"],
+                    #     F=self.pbp.alevar["Fale_old"],
+                    #     chi=self.pbf.phasevar["chi_old"],
+                    # )
+                    # self.weakform_stab_rbvms_chcoup_mid += self.pbp.vf.stab_rbvms_chcoup(
+                    #     1.0,
+                    #     self.pbp.phi_mid,
+                    #     self.pbf.rho[n],
+                    #     self.pbf.residual_v_strong_mid[n],
+                    #     self.pbf.tau_m_mid[n],
+                    #     self.pbf.dx(M),
+                    #     w=self.pbp.alevar["w_mid"],
+                    #     F=self.pbp.alevar["Fale_mid"],
+                    #     chi=self.pbf.phasevar["chi_mid"],
+                    # )
+
         # add capillary force to fluid momentum
         if self.pbf.ti.res_eval == "trap":
             self.pbf.weakform_v += self.pbf.timefac * self.capillary_force + (1.0 - self.pbf.timefac) * self.capillary_force_old
@@ -266,6 +302,15 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         self.pbf.weakform_v += self.deltaW_int_stabredch_mid
                     if self.pbf.ti.res_eval == "back":
                         self.pbf.weakform_v += self.deltaW_int_stabredch
+
+            # #########
+            # # add missing RBVMS fluid residual to phase field weak form
+            # if self.pbp.ti.res_eval == "trap":
+            #     self.pbp.weakform_phi += self.pbp.timefac * self.weakform_stab_rbvms_chcoup + (1.0 - self.pbp.timefac) * self.weakform_stab_rbvms_chcoup_old
+            # if self.pbp.ti.res_eval == "midp":
+            #     self.pbp.weakform_phi += self.weakform_stab_rbvms_chcoup_mid
+            # if self.pbp.ti.res_eval == "back":
+            #     self.pbp.weakform_phi += self.weakform_stab_rbvms_chcoup
 
         if self.pbf.continuity_formulation=="reduced":
             self.deltaW_p_ch, self.deltaW_p_ch_old, self.deltaW_p_ch_mid = [], [], []
@@ -290,15 +335,6 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         self.pbf.weakform_p[n] -= self.deltaW_p_ch_mid[n]
                     if self.pbf.ti.res_eval == "back":
                         self.pbf.weakform_p[n] -= self.deltaW_p_ch[n]
-
-        # # add missing RBVMS fluid residual to phase field weak form
-        # if self.pbf.stabilization["scheme"] == "rbvms":
-        #     if self.pbp.ti.res_eval == "trap":
-        #         self.pbp.weakform_phi += self.pbp.timefac * self.weakform_stab_rbvms_chcoup + (1.0 - self.pbp.timefac) * self.weakform_stab_rbvms_chcoup_old
-        #     if self.pbp.ti.res_eval == "midp":
-        #         self.pbp.weakform_phi += self.weakform_stab_rbvms_chcoup_mid
-        #     if self.pbp.ti.res_eval == "back":
-        #         self.pbp.weakform_phi += self.weakform_stab_rbvms_chcoup
 
     def set_variational_forms_jacobian_coupling(self):
         # derivative of fluid momentum w.r.t. phase field

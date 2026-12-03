@@ -1535,6 +1535,7 @@ class FluidmechanicsProblem(problem_base):
 
             # mask: if True, stabilization is smoothly restricted to bulk fluid in multiphase flow
             self.stab_mask = self.stabilization.get("mask_bulk", {"tau_m": False, "tau_c": False, "eps": 1e-3, "dmin_m": 0.0, "dmin_c": 0.0, "previous_state": False})
+            stab_params_previous_state = self.stabilization.get("stab_params_previous_state", False)
 
             # collect capillary forces for multiphase fluid that enter the strong residual (for stabilization)
             self.f_cap, f_cap_old, f_cap_mid = [], [], []
@@ -1610,17 +1611,31 @@ class FluidmechanicsProblem(problem_base):
                         tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) + (cscales["cnu"]*eta_eff_old / (rho_eff_old * h**2.0))**2.0 ) ** (-1.0/2.0)
                         tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) + (cscales["cnu"]*eta_eff_mid / (rho_eff_mid * h**2.0))**2.0 ) ** (-1.0/2.0)
 
-                    self.tau_m[n] = tau_base
-                    self.tau_c[n] = h**2.0 / tau_base
-                    self.tau_cip[n] = h * tau_base
+                    # stabilization parameters can be chosen from a converged (previous) state to reduce degree of nonlinearity (without sacrificing strong residual consistency)
+                    if not stab_params_previous_state:
+                        self.tau_m[n] = tau_base
+                        self.tau_c[n] = h**2.0 / tau_base
+                        self.tau_cip[n] = h * tau_base
 
-                    self.tau_m_old[n] = tau_base_old
-                    self.tau_c_old[n] = h**2.0 / tau_base_old
-                    self.tau_cip_old[n] = h * tau_base_old
+                        self.tau_m_old[n] = tau_base_old
+                        self.tau_c_old[n] = h**2.0 / tau_base_old
+                        self.tau_cip_old[n] = h * tau_base_old
 
-                    self.tau_m_mid[n] = tau_base_mid
-                    self.tau_c_mid[n] = h**2.0 / tau_base_mid
-                    self.tau_cip_mid[n] = h * tau_base_mid
+                        self.tau_m_mid[n] = tau_base_mid
+                        self.tau_c_mid[n] = h**2.0 / tau_base_mid
+                        self.tau_cip_mid[n] = h * tau_base_mid
+                    else:
+                        self.tau_m[n] = tau_base_old
+                        self.tau_c[n] = h**2.0 / tau_base_old
+                        self.tau_cip[n] = h * tau_base_old
+
+                        self.tau_m_old[n] = tau_base_old
+                        self.tau_c_old[n] = h**2.0 / tau_base_old
+                        self.tau_cip_old[n] = h * tau_base_old
+
+                        self.tau_m_mid[n] = tau_base_old
+                        self.tau_c_mid[n] = h**2.0 / tau_base_old
+                        self.tau_cip_mid[n] = h * tau_base_old
                 else:
                     raise ValueError("Unknown value for 'stab_params'. Choose either 'const', 'dt_vel', or 'dt_vel_visc'.")
 
@@ -2123,7 +2138,7 @@ class FluidmechanicsProblem(problem_base):
                         self.rho[n],
                         self.p_[j],
                         self.var_p_[j],
-                        self.bmeasures[2],
+                        self.bmeasures[-1],
                         F=self.alevar["Fale"],
                         chi=self.phasevar["chi"],
                     )
@@ -2134,7 +2149,7 @@ class FluidmechanicsProblem(problem_base):
                         self.rho[n],
                         self.p_old_[j],
                         self.var_p_[j],
-                        self.bmeasures[2],
+                        self.bmeasures[-1],
                         F=self.alevar["Fale_old"],
                         chi=self.phasevar["chi_old"],
                     )
@@ -2145,7 +2160,7 @@ class FluidmechanicsProblem(problem_base):
                         self.rho[n],
                         self.pf_mid_[j],
                         self.var_p_[j],
-                        self.bmeasures[2],
+                        self.bmeasures[-1],
                         F=self.alevar["Fale_mid"],
                         chi=self.phasevar["chi_mid"],
                     )
@@ -2464,7 +2479,7 @@ class FluidmechanicsProblem(problem_base):
             J = 1.0
         e_kin_all = ufl.as_ufl(0)
         for n, M in enumerate(self.domain_ids):
-            rho_ = self.vf.get_density(self.rho[n], chi=self.phasevar["chiU"])
+            rho_ = self.vf.get_density(self.rho[n], chi=self.phasevar["chi"])
             e_kin_all += 0.5 * J * rho_ * ufl.dot(self.v, self.v) * self.dx(M)
 
         e_kin = fem.assemble_scalar(fem.form(e_kin_all, entity_maps=self.io.entity_maps))

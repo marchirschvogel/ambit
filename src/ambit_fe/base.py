@@ -306,8 +306,8 @@ class solver_base:
             # current time
             t = self.pb.pbase.times[N]
 
-            if self.solnln.divcont == "stepsize" and not any(self.solnln.err):
-                utilities.print_status("Error-adaptive stepping enabled, dt = %.2E, level = %i, na: %i / %i" % (self.pb.pbase.dt, self.pb.pbase.n_retry, n_adpt+1, self.solnln.num_steps_adapt), self.pb.comm)
+            # any info we want to print entering the step
+            self.print_step_pre(n_adpt)
 
             # evaluate any (solution-independent) time curves or other functions
             self.pb.evaluate_pre_solve(t, N, self.pb.pbase.dt, om=self.pb.pbase.om)
@@ -374,6 +374,13 @@ class solver_base:
 
         # print final info
         self.print_final()
+
+    def print_step_pre(self, n_adpt):
+        if self.solnln.divcont == "stepsize" and not any(self.solnln.err):
+            if self.pb.pbase.n_retry == 0:
+                utilities.print_status("Error-adaptive stepping enabled, dt = %.2E, level = %i" % (self.pb.pbase.dt, self.pb.pbase.n_retry), self.pb.comm)
+            else:
+                utilities.print_status("Error-adaptive stepping enabled, dt = %.2E, level = %i, na: %i / %i" % (self.pb.pbase.dt, self.pb.pbase.n_retry, n_adpt+1, self.solnln.num_steps_adapt), self.pb.comm)
 
     def adapt_step(self, t, N):
         utilities.print_status("Solver error encountered. Adapting time step with factor %.4f" % (self.solnln.dt_factor), self.pb.comm)

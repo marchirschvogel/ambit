@@ -538,6 +538,8 @@ class PhasefieldProblem(problem_base):
             if stab_params=="const":
                 vscale = self.stabilization["vscale"]
 
+            stab_params_previous_state = self.stabilization.get("stab_params_previous_state", False)
+
             h = (
                 self.io.hd0
             )  # cell diameter (could also use max edge length self.io.emax0, but seems to yield similar/same results)
@@ -568,9 +570,15 @@ class PhasefieldProblem(problem_base):
                     self.tau_base_old = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_old / h**2.0) ) ** (-1.0/2.0)
                     self.tau_base_mid = ( (cscales["ct"] / self.dt)**2.0 + (cscales["cv"]**2.0*v_eff_norm_sq_mid / h**2.0) ) ** (-1.0/2.0)
 
-                    self.tau_m = self.tau_base
-                    self.tau_m_old = self.tau_base_old
-                    self.tau_m_mid = self.tau_base_mid
+                    # stabilization parameters can be chosen from a converged (previous) state to reduce degree of nonlinearity (without sacrificing strong residual consistency)
+                    if not stab_params_previous_state:
+                        self.tau_m = self.tau_base
+                        self.tau_m_old = self.tau_base_old
+                        self.tau_m_mid = self.tau_base_mid
+                    else:
+                        self.tau_m = self.tau_base_old
+                        self.tau_m_old = self.tau_base_old
+                        self.tau_m_mid = self.tau_base_old
                 else:
                     raise ValueError("Unknown value for 'stab_params'. Choose either 'const' or 'dt_vel'.")
 
