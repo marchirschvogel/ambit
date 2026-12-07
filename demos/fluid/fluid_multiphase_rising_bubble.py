@@ -16,6 +16,32 @@ def main():
     # cases (1,2) from ten Eikelder et al. (2024), Brunk and ten Eikelder (2026)
     case = 1
 
+    formulation = "p2p1"  # p2p1, p1p1
+
+    if formulation=="p2p1":
+        order_vel = 2
+        stabilization = None
+    elif formulation=="p1p1":
+        order_vel = 1
+        stabilization = {
+            "types": {"supg":   True,
+                      "pspg":   True,
+                      "cross":  True,
+                      "reysub": True,
+                      "lsic":   False,
+                      "cip":    False},
+            "dscales": {"supg": 0.1, "pspg": 0.1, "cross": 0.1, "reysub": 0.1, "lsic": 0.0, "cip": 1e-3},
+            "mask_bulk": {"tau_m": False, "tau_c": False, "eps": 0.001, "dmin_m": 0.0, "dmin_c": 0.0, "previous_state": False},
+            "cscales": {"ct": 2.0, "cv": 2.0, "cnu": 4.0},
+            "stab_params": "dt_vel_visc",  # dt_vel, dt_vel_visc, const
+            "stab_params_previous_state": False,
+            "vscale": 1.0,  # only for stab_params const
+            "scheme_type": {"res_v": "full", "res_p": "full"},
+            "symmetric": False,
+        }
+    else:
+        raise ValueError("Unknown formulation")
+
     IO_PARAMS = {
         # problem type 'fluid_multiphase': Navier-Stokes Cahn-Hilliard equations
         "problem_type": "fluid_multiphase",
@@ -32,7 +58,7 @@ def main():
         "results_to_write": {"fluid": ["velocity", "pressure", "density", "dissipation", "kinetic_energy", "energy_bodyforce"],
                              "phasefield": ["phase", "potential",  "dissipation", "energy", "phasevolumes"]},
         # the 'midfix' for all simulation result file names: will be results_<simname>_<field>.xdmf/.h5
-        "simname": "fluid_multiphase_rising_bubble"+str(case),
+        "simname": "fluid_multiphase_rising_bubble_"+formulation+"_case"+str(case),
         # write the initial fields (e.g., the phase field, for visualization/checks)
         "write_initial_fields": True,
         # write iteration counters and solver timings
@@ -127,11 +153,12 @@ def main():
     Finite element parameters for fluid: Taylor-Hood elements with quadratic approximation for the velocity and linear approximation for the pressure
     Conservative formulation of the governing equations (mandatory for multiphase flow)
     """
-    FEM_PARAMS_FLUID = {"order_vel": 2,
+    FEM_PARAMS_FLUID = {"order_vel": order_vel,
                         "order_pres": 1,
                         "quad_degree": 9,
                         "momentum_formulation": "energy_split",  # conservative or energy_split Navier-Stokes formulation - mandatory for CH-NS
                         "continuity_formulation": "reduced",  # conservative (standard continuity), reduced (Brunk and ten Eikelder (2026) version, where continuity is partly consolidated with Cahn-Hilliard flux term) - give identical results
+                        "stabilization": stabilization,
                        }
 
     """
