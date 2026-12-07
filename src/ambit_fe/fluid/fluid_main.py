@@ -2603,7 +2603,7 @@ class FluidmechanicsProblem(problem_base):
                     self.rho[n],
                     self.p_[j],
                     self.p_[j],
-                    self.bmeasures[2],
+                    self.bmeasures[-1],
                     F=self.alevar["Fale"],
                     chi=self.phasevar["chi"],
                 )
