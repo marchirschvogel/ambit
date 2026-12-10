@@ -28,7 +28,7 @@ class variationalform(variationalform_base):
         self.var_v = tstfncs[0]
         self.var_p = tstfncs[1]
         variationalform_base.__init__(self, tstfncs=tstfncs, n0=n0, x_ref=x_ref, ro0=ro0)
-        self.momentum_formulation, self.continuity_formulation = formulation[0], formulation[1]
+        self.momentum_formulation, self.continuity_formulation, self.discr_cons = formulation[0], formulation[1], formulation[2]
         self.I = ufl.Identity(len(self.var_v))
 
     # Kinetic virtual power \delta \mathcal{P}_{\mathrm{kin}}
@@ -50,12 +50,14 @@ class variationalform(variationalform_base):
             """ TeX:
             \int\limits_{\mathit{\Omega}} \left(\frac{1}{2}\boldsymbol{v}\frac{\partial\rho}{\partial t} + \rho\frac{\partial\boldsymbol{v}}{\partial t} + \frac{1}{2}\boldsymbol{v}\nabla\cdot(\rho\boldsymbol{v}) + \rho(\nabla\boldsymbol{v})\boldsymbol{v}\right) \cdot \delta\boldsymbol{v} \,\mathrm{d}V
             """
-            return ufl.dot(0.5*v*rhodot + amom + 0.5*v*ufl.div(rho_*v) + rho_*ufl.grad(v) * v, self.var_v) * ddomain
+            fac = -0.5 if self.discr_cons else 0.5
+            return ufl.dot(fac*v*rhodot + amom + 0.5*v*ufl.div(rho_*v) + rho_*ufl.grad(v) * v, self.var_v) * ddomain
         elif self.momentum_formulation == "energy_split_skewsym":
             """ TeX:
             \int\limits_{\mathit{\Omega}} \left(\left(\frac{1}{2}\boldsymbol{v}\frac{\partial\rho}{\partial t} + \rho\frac{\partial\boldsymbol{v}}{\partial t}\right) \cdot \delta\boldsymbol{v} + \frac{1}{2}\nabla\boldsymbol{v} : \rho(\delta\boldsymbol{v}\otimes\boldsymbol{v}) - \frac{1}{2}\nabla\delta\boldsymbol{v} : \rho(\boldsymbol{v}\otimes\boldsymbol{v})\right)\mathrm{d}V
             """
-            return (ufl.dot(0.5*v*rhodot + amom, self.var_v) + 0.5*ufl.inner(ufl.grad(v), rho_*ufl.outer(self.var_v, v)) - 0.5*ufl.inner(ufl.grad(self.var_v), rho_*ufl.outer(v, v))) * ddomain
+            fac = -0.5 if self.discr_cons else 0.5
+            return (ufl.dot(fac*v*rhodot + amom, self.var_v) + 0.5*ufl.inner(ufl.grad(v), rho_*ufl.outer(self.var_v, v)) - 0.5*ufl.inner(ufl.grad(self.var_v), rho_*ufl.outer(v, v))) * ddomain
         else:
             raise ValueError("Unknown fluid momentum formulation! Choose either 'advective', 'conservative', or 'energy_split'.")
 
@@ -136,7 +138,8 @@ class variationalform(variationalform_base):
         elif self.momentum_formulation == "conservative":
             return amom + ufl.div(rho_*ufl.outer(v, v))
         elif self.momentum_formulation == "energy_split" or self.momentum_formulation == "energy_split_skewsym":
-            return 0.5*v*rhodot + amom + 0.5*v*ufl.div(rho_*v) + rho_*ufl.grad(v) * v
+            fac = -0.5 if self.discr_cons else 0.5
+            return fac*v*rhodot + amom + 0.5*v*ufl.div(rho_*v) + rho_*ufl.grad(v) * v
         else:
             raise ValueError("Unknown fluid momentum formulation! Choose either 'advective', 'conservative', or 'energy_split'.")
 
@@ -382,12 +385,16 @@ class variationalform_ale(variationalform):
             """ TeX:
             \int\limits_{\mathit{\Omega}} \left(\frac{1}{2}\boldsymbol{v}\frac{\partial(\widehat{J}\rho)}{\partial t} + \widehat{J}\rho\frac{\partial\boldsymbol{v}}{\partial t} + \frac{1}{2}\boldsymbol{v}\nabla_0\cdot(\widehat{J}\widehat{\boldsymbol{F}}^{-1}\rho(\boldsymbol{v}-\widehat{\boldsymbol{w}})) + \widehat{J}\rho(\nabla_0\boldsymbol{v}\widehat{\boldsymbol{F}}^{-1})(\boldsymbol{v}-\widehat{\boldsymbol{w}})\right) \cdot \delta\boldsymbol{v} \,\mathrm{d}V
             """
-            return ufl.dot(0.5*v*rhodot + J*amom + 0.5*v*ufl.div(J*ufl.inv(F)*rho_*(v-w)) + J*rho_*ufl.grad(v) * ufl.inv(F) * (v - w), self.var_v) * ddomain  # NOTE: rhodot is actually J*rhodot
+            fac = -0.5 if self.discr_cons else 0.5
+            jfac = 1.0 if self.discr_cons else J
+            return ufl.dot(fac*v*rhodot + jfac*amom + 0.5*v*ufl.div(J*ufl.inv(F)*rho_*(v-w)) + J*rho_*ufl.grad(v) * ufl.inv(F) * (v - w), self.var_v) * ddomain  # NOTE: rhodot represents d(J*rho)/dt
         elif self.momentum_formulation == "energy_split_skewsym":
             """ TeX:
             \int\limits_{\mathit{\Omega}} \left(\left(\frac{1}{2}\boldsymbol{v}\frac{\partial(\widehat{J}\rho)}{\partial t} + \widehat{J}\rho\frac{\partial\boldsymbol{v}}{\partial t}\right) \cdot \delta\boldsymbol{v} + \frac{1}{2}\nabla_0\boldsymbol{v}\widehat{\boldsymbol{F}}^{-1} : \widehat{J}\rho(\delta\boldsymbol{v}\otimes(\boldsymbol{v}-\widehat{\boldsymbol{w}})) - \frac{1}{2}\nabla_0\delta\boldsymbol{v}\widehat{\boldsymbol{F}}^{-1} : \widehat{J}\rho(\boldsymbol{v}\otimes(\boldsymbol{v}-\widehat{\boldsymbol{w}}))\right)\mathrm{d}V
             """
-            return (ufl.dot(0.5*v*rhodot + J*amom, self.var_v) + 0.5*ufl.inner(ufl.grad(v) * ufl.inv(F), J*rho_*ufl.outer(self.var_v, v - w)) - 0.5*ufl.inner(ufl.grad(self.var_v) * ufl.inv(F), J*rho_*ufl.outer(v, v - w))) * ddomain
+            fac = -0.5 if self.discr_cons else 0.5
+            jfac = 1.0 if self.discr_cons else J
+            return (ufl.dot(fac*v*rhodot + jfac*amom, self.var_v) + 0.5*ufl.inner(ufl.grad(v) * ufl.inv(F), J*rho_*ufl.outer(self.var_v, v - w)) - 0.5*ufl.inner(ufl.grad(self.var_v) * ufl.inv(F), J*rho_*ufl.outer(v, v - w))) * ddomain  # NOTE: rhodot represents d(J*rho)/dt
         else:
             raise ValueError("Unknown fluid momentum formulation! Choose either 'advective', 'conservative', or 'energy_split'.")
 
@@ -446,13 +453,13 @@ class variationalform_ale(variationalform):
             """ TeX:
             \int\limits_{\mathit{\Omega}_0}\left(\left.\frac{\partial(\widehat{J}\rho)}{\partial t}\right|_{\boldsymbol{x}_0} + \nabla_0\cdot\left(\widehat{J}\widehat{\boldsymbol{F}}^{-1}\rho(\boldsymbol{v}-\widehat{\boldsymbol{w}})\right)\right)\delta p\,\mathrm{d}V = 0
             """
-            return (rhodot + ufl.div(J*ufl.inv(F)*rho_*(v-w))) * var_p * ddomain  # NOTE: rhodot is d(J*rho)/dt
+            return (rhodot + ufl.div(J*ufl.inv(F)*rho_*(v-w))) * var_p * ddomain  # NOTE: rhodot represents d(J*rho)/dt
         elif self.continuity_formulation=="reduced":
             """ TeX:
             \int\limits_{\mathit{\Omega}_0}\nabla_0\cdot(\widehat{J}\boldsymbol{F}^{-1}\boldsymbol{v})\,\delta p\,\mathrm{d}V = 0
             """
             # NOTE: If discretely conservative time scheme is chosen, Jdot should be the time-discretely evolved J, not "ufl.div(J*ufl.inv(F)*w)"
-            return (rhodot + ufl.div(J*ufl.inv(F)*(v-w))) * var_p * ddomain  # NOTE: rhodot is dJ/dt
+            return (rhodot + ufl.div(J*ufl.inv(F)*(v-w))) * var_p * ddomain  # NOTE: rhodot represents dJ/dt
         else:
             raise ValueError("Unknown fluid continuity formulation! Choose either 'advective', 'conservative', or 'reduced'.")
 
@@ -485,7 +492,9 @@ class variationalform_ale(variationalform):
         elif self.momentum_formulation == "conservative":
             return amom + ufl.div(J*rho_*ufl.outer(v, v - w)*ufl.inv(F).T)  # NOTE: amom already scaled with correct J!
         elif self.momentum_formulation == "energy_split" or self.momentum_formulation == "energy_split_skewsym":
-            return 0.5*v*rhodot + J*amom + 0.5*v*ufl.div(J*ufl.inv(F)*rho_*(v-w)) + J*rho_*ufl.grad(v) * ufl.inv(F) * (v - w)
+            fac = -0.5 if self.discr_cons else 0.5
+            jfac = 1.0 if self.discr_cons else J
+            return fac*v*rhodot + jfac*amom + 0.5*v*ufl.div(J*ufl.inv(F)*rho_*(v-w)) + J*rho_*ufl.grad(v) * ufl.inv(F) * (v - w)
         else:
             raise ValueError("Unknown fluid momentum formulation! Choose either 'advective', 'conservative', or 'energy_split'.")
 
@@ -512,7 +521,9 @@ class variationalform_ale(variationalform):
         elif self.momentum_formulation == "conservative":
             return amom + ufl.div(J*rho_*ufl.outer(v, -w)*ufl.inv(F).T)  # NOTE: amom already scaled with correct J!
         elif self.momentum_formulation == "energy_split" or self.momentum_formulation == "energy_split_skewsym":
-            return 0.5*v*rhodot + J*amom + 0.5*v*ufl.div(J*ufl.inv(F)*rho_*(-w)) + J*rho_*ufl.grad(v) * ufl.inv(F) * (-w)
+            fac = -0.5 if self.discr_cons else 0.5
+            jfac = 1.0 if self.discr_cons else J
+            return fac*v*rhodot + jfac*amom + 0.5*v*ufl.div(J*ufl.inv(F)*rho_*(-w)) + J*rho_*ufl.grad(v) * ufl.inv(F) * (-w)
         else:
             raise ValueError("Unknown fluid momentum formulation! Choose either 'advective', 'conservative', or 'energy_split'.")
 

@@ -428,7 +428,7 @@ class FluidmechanicsProblem(problem_base):
             self.vf = fluid_variationalform.variationalform(
                 tstfncs=[self.var_v, self.var_p_],
                 n0=self.io.n0,
-                formulation=[self.momentum_formulation,self.continuity_formulation],
+                formulation=[self.momentum_formulation,self.continuity_formulation,self.ti.discretely_conservative],
             )
 
         else:
@@ -436,7 +436,7 @@ class FluidmechanicsProblem(problem_base):
             self.vf = fluid_variationalform.variationalform_ale(
                 tstfncs=[self.var_v, self.var_p_],
                 n0=self.io.n0,
-                formulation=[self.momentum_formulation,self.continuity_formulation],
+                formulation=[self.momentum_formulation,self.continuity_formulation,self.ti.discretely_conservative],
             )
 
         # read in fiber data - for reduced solid (FrSI)
@@ -660,7 +660,9 @@ class FluidmechanicsProblem(problem_base):
                 elif self.momentum_formulation == "conservative":
                     self.accmom[n] = self.ti.set_acc(J*rho_m*self.v, J_old*rho_m_old*self.v_old, J_veryold*rho_m_veryold*self.v_veryold, self.amom_old[n])
                 elif self.momentum_formulation == "energy_split" or self.momentum_formulation == "energy_split_skewsym":
-                    self.accmom[n] = self.ti.set_acc(rho_m*self.v, rho_m*self.v_old, rho_m*self.v_veryold, self.amom_old[n])  # NOTE: Scaling with J done inside advective NS routine!
+                    # NOTE: Derivative acting on velocity only, multiplied by current density! NOT the full d(rho*v)/dt evolution!
+                    # self.accmom[n] = self.ti.set_acc(rho_m*self.v, rho_m*self.v_old, rho_m*self.v_veryold, self.amom_old[n])  # NOTE: Scaling with J done inside advective NS routine!
+                    self.accmom[n] = self.ti.set_acc(J*rho_m*self.v, J_old*rho_m_old*self.v_old, J_veryold*rho_m_veryold*self.v_veryold, self.amom_old[n])
                     self.Jrhodot_m[n] = self.ti.update_dvar(J*rho_m, J_old*rho_m_old, self.Jrhodot_m_old[n], self.dt, var_veryold=J_veryold*rho_m_veryold)
                 else:
                     raise ValueError("Unknown fluid formulation!")

@@ -718,7 +718,7 @@ class PhasefieldProblem(problem_base):
             else:
                 ap = ufl.as_ufl(0)
             diss_all += -J * ufl.inner(
-                self.ma[n].diffusive_flux(self.mu, self.phi, p=self.fluidvar["p"], F=self.alevar["Fale"], alpha=self.fluidvar["alpha"][n]),
+                self.ma[n].diffusive_flux(self.mu, self.phi, p=self.fluidvar["p"], F=F, alpha=self.fluidvar["alpha"][n]),
                 ufl.inv(F).T*ufl.grad(self.mu + ap),
             ) * self.dx(M)
 
