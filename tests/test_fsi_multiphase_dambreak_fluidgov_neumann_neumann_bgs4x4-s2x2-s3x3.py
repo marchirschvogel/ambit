@@ -124,6 +124,7 @@ def test_main():
                         "momentum_formulation": "energy_split_skewsym",
                         "continuity_formulation": "reduced",  # conservative, reduced
                         "stabilization": {"types": {"supg": True, "pspg": True, "cross": True, "reysub": True, "lsic": True},
+                                          "full_rbvms_coupled": False,
                                           # "mask_bulk": {"tau_m": True, "tau_c": True, "eps": 0.25},
                                           "dscales": {"supg": stabscale_m, "pspg": stabscale_m, "cross": stabscale_m, "reysub": stabscale_m, "lsic": stabscale_c},
                                           "cscales": {"ct": 2.0, "cv": 2.0, "cnu": 4.0},

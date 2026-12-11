@@ -1522,6 +1522,8 @@ class FluidmechanicsProblem(problem_base):
             if stab_params=="const":
                 vscale = self.stabilization["vscale"]
 
+            self.full_rbvms_coupled = self.stabilization.get("full_rbvms_coupled", False)
+
             # cell diameter (could also use max edge length self.io.emax0, but seems to yield similar/same results)
             h = self.io.hd0
 
@@ -1559,7 +1561,8 @@ class FluidmechanicsProblem(problem_base):
             self.tau_m, self.tau_m_old, self.tau_m_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
             self.tau_c, self.tau_c_old, self.tau_c_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
             self.tau_cip, self.tau_cip_old, self.tau_cip_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
-            self.residual_v_strong, self.residual_p_strong = [None]*self.num_domains, [None]*self.num_domains
+            self.residual_v_strong, self.residual_v_strong_old, self.residual_v_strong_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
+            self.residual_p_strong, self.residual_p_strong_old, self.residual_p_strong_mid = [None]*self.num_domains, [None]*self.num_domains, [None]*self.num_domains
             self.mskm, self.mskc = [None]*self.num_domains, [None]*self.num_domains
 
             for n, M in enumerate(self.domain_ids):
@@ -1694,7 +1697,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale"],
                             chi=self.chi_m,
                         )
-                        residual_v_strong_old = self.vf.res_v_strong_navierstokes_transient(
+                        self.residual_v_strong_old[n] = self.vf.res_v_strong_navierstokes_transient(
                             self.amom_old[n],
                             self.v_old,
                             self.rho[n],
@@ -1710,7 +1713,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale_old"],
                             chi=self.chi_m_old,
                         )
-                        residual_v_strong_mid = self.vf.res_v_strong_navierstokes_transient(
+                        self.residual_v_strong_mid[n] = self.vf.res_v_strong_navierstokes_transient(
                             self.accmom_mid[n],
                             self.vel_mid,
                             self.rho[n],
@@ -1733,13 +1736,13 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale"],
                             chi=self.chi_m,
                         ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
-                        residual_v_strong_old = self.vf.f_inert_strong_navierstokes_steady(
+                        self.residual_v_strong_old[n] = self.vf.f_inert_strong_navierstokes_steady(
                             self.v_old,
                             self.rho[n],
                             F=self.alevar["Fale_old"],
                             chi=self.chi_m_old,
                         ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
-                        residual_v_strong_mid = self.vf.f_inert_strong_navierstokes_steady(
+                        self.residual_v_strong_mid[n] = self.vf.f_inert_strong_navierstokes_steady(
                             self.vel_mid,
                             self.rho[n],
                             w=self.alevar["w_mid"],
@@ -1764,7 +1767,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale"],
                             chi=self.chi_m,
                         )
-                        residual_v_strong_old = self.vf.res_v_strong_navierstokes_steady(
+                        self.residual_v_strong_old[n] = self.vf.res_v_strong_navierstokes_steady(
                             self.v_old,
                             self.rho[n],
                             self.ma[n].sigma(
@@ -1778,7 +1781,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale_old"],
                             chi=self.chi_m_old,
                         )
-                        residual_v_strong_mid = self.vf.res_v_strong_navierstokes_steady(
+                        self.residual_v_strong_mid[n] = self.vf.res_v_strong_navierstokes_steady(
                             self.vel_mid,
                             self.rho[n],
                             self.ma[n].sigma(
@@ -1800,14 +1803,14 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale"],
                             chi=self.chi_m,
                         ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
-                        residual_v_strong_old = self.vf.f_inert_strong_navierstokes_steady(
+                        self.residual_v_strong_old[n] = self.vf.f_inert_strong_navierstokes_steady(
                             self.v_old,
                             self.rho[n],
                             w=self.alevar["w_old"],
                             F=self.alevar["Fale_old"],
                             chi=self.chi_m_old,
                         ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
-                        residual_v_strong_mid = self.vf.f_inert_strong_navierstokes_steady(
+                        self.residual_v_strong_mid[n] = self.vf.f_inert_strong_navierstokes_steady(
                             self.vel_mid,
                             self.rho[n],
                             w=self.alevar["w_mid"],
@@ -1833,7 +1836,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale"],
                             chi=self.chi_m,
                         )
-                        residual_v_strong_old = self.vf.res_v_strong_stokes_transient(
+                        self.residual_v_strong_old[n] = self.vf.res_v_strong_stokes_transient(
                             self.amom_old[n],
                             self.v_old,
                             self.rho[n],
@@ -1848,7 +1851,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale_old"],
                             chi=self.chi_m_old,
                         )
-                        residual_v_strong_mid = self.vf.res_v_strong_stokes_transient(
+                        self.residual_v_strong_mid[n] = self.vf.res_v_strong_stokes_transient(
                             self.accmom_mid[n],
                             self.vel_mid,
                             self.rho[n],
@@ -1872,7 +1875,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale"],
                             chi=self.chi_m,
                         ) + self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
-                        residual_v_strong_old = self.vf.f_inert_strong_stokes_transient(
+                        self.residual_v_strong_old[n] = self.vf.f_inert_strong_stokes_transient(
                             self.amom_old[n],
                             self.v_old,
                             self.rho[n],
@@ -1880,7 +1883,7 @@ class FluidmechanicsProblem(problem_base):
                             F=self.alevar["Fale_old"],
                             chi=self.chi_m_old,
                         ) + self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
-                        residual_v_strong_mid = self.vf.f_inert_strong_stokes_transient(
+                        self.residual_v_strong_mid[n] = self.vf.f_inert_strong_stokes_transient(
                             self.accmom_mid[n],
                             self.vel_mid,
                             self.rho[n],
@@ -1903,7 +1906,7 @@ class FluidmechanicsProblem(problem_base):
                             self.f_body[n]-self.f_cap[n],
                             F=self.alevar["Fale"],
                         )
-                        residual_v_strong_old = self.vf.res_v_strong_stokes_steady(
+                        self.residual_v_strong_old[n] = self.vf.res_v_strong_stokes_steady(
                             self.rho[n],
                             self.ma[n].sigma(
                                 self.v_old,
@@ -1914,7 +1917,7 @@ class FluidmechanicsProblem(problem_base):
                             f_body_old[n]-f_cap_old[n],
                             F=self.alevar["Fale_old"],
                         )
-                        residual_v_strong_mid = self.vf.res_v_strong_stokes_steady(
+                        self.residual_v_strong_mid[n] = self.vf.res_v_strong_stokes_steady(
                             self.rho[n],
                             self.ma[n].sigma(
                                 self.vel_mid,
@@ -1927,8 +1930,8 @@ class FluidmechanicsProblem(problem_base):
                         )
                     elif self.scheme_type["res_v"] == "reduced":  # no viscous stress term
                         self.residual_v_strong[n] = self.vf.f_gradp_strong(self.p_[j], F=self.alevar["Fale"]) - self.f_body[n] + self.f_cap[n]
-                        residual_v_strong_old = self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
-                        residual_v_strong_mid = self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"]) - f_body_mid[n] + f_cap_mid[n]
+                        self.residual_v_strong_old[n] = self.vf.f_gradp_strong(self.p_old_[j], F=self.alevar["Fale_old"]) - f_body_old[n] + f_cap_old[n]
+                        self.residual_v_strong_mid[n] = self.vf.f_gradp_strong(self.pf_mid_[j], F=self.alevar["Fale_mid"]) - f_body_mid[n] + f_cap_mid[n]
                     else:
                         raise ValueError("Unknown scheme type for momentum residual. Choose 'full' or 'reduced'.")
                 else:
@@ -1943,7 +1946,7 @@ class FluidmechanicsProblem(problem_base):
                     chi=self.chi_c,
                     rhodot=self.Jrhodot_c[n],
                 )
-                residual_p_strong_old = self.vf.res_p_strong(
+                self.residual_p_strong_old[n] = self.vf.res_p_strong(
                     self.v_old,
                     self.rho[n],
                     w=self.alevar["w_old"],
@@ -1951,7 +1954,7 @@ class FluidmechanicsProblem(problem_base):
                     chi=self.chi_c_old,
                     rhodot=self.Jrhodot_c_old[n],
                 )
-                residual_p_strong_mid = self.vf.res_p_strong(
+                self.residual_p_strong_mid[n] = self.vf.res_p_strong(
                     self.vel_mid,
                     self.rho[n],
                     w=self.alevar["w_mid"],
@@ -1981,7 +1984,7 @@ class FluidmechanicsProblem(problem_base):
                             self.scale_supg,
                             self.v_old,
                             self.var_v,
-                            residual_v_strong_old,
+                            self.residual_v_strong_old[n],
                             self.tau_m_old[n],
                             self.dx(M),
                             w=self.alevar["w_old"],
@@ -1992,7 +1995,7 @@ class FluidmechanicsProblem(problem_base):
                             self.scale_supg,
                             self.vel_mid,
                             self.var_v,
-                            residual_v_strong_mid,
+                            self.residual_v_strong_mid[n],
                             self.tau_m_mid[n],
                             self.dx(M),
                             w=self.alevar["w_mid"],
@@ -2017,7 +2020,7 @@ class FluidmechanicsProblem(problem_base):
                             self.scale_cross,
                             self.v_old,
                             self.var_v,
-                            residual_v_strong_old,
+                            self.residual_v_strong_old[n],
                             self.tau_m_old[n],
                             self.dx(M),
                             w=self.alevar["w_old"],
@@ -2028,7 +2031,7 @@ class FluidmechanicsProblem(problem_base):
                             self.scale_cross,
                             self.vel_mid,
                             self.var_v,
-                            residual_v_strong_mid,
+                            self.residual_v_strong_mid[n],
                             self.tau_m_mid[n],
                             self.dx(M),
                             w=self.alevar["w_mid"],
@@ -2052,7 +2055,7 @@ class FluidmechanicsProblem(problem_base):
                             self.scale_reysub,
                             self.rho[n],
                             self.var_v,
-                            residual_v_strong_old,
+                            self.residual_v_strong_old[n],
                             self.tau_m_old[n],
                             self.dx(M),
                             w=self.alevar["w_old"],
@@ -2063,7 +2066,7 @@ class FluidmechanicsProblem(problem_base):
                             self.scale_reysub,
                             self.rho[n],
                             self.var_v,
-                            residual_v_strong_mid,
+                            self.residual_v_strong_mid[n],
                             self.tau_m_mid[n],
                             self.dx(M),
                             w=self.alevar["w_mid"],
@@ -2084,7 +2087,7 @@ class FluidmechanicsProblem(problem_base):
                     self.deltaW_int_old += self.vf.stab_lsic(
                         self.scale_lsic,
                         self.var_v,
-                        residual_p_strong_old,
+                        self.residual_p_strong_old[n],
                         self.tau_c_old[n],
                         self.rho[n],
                         self.dx(M),
@@ -2093,7 +2096,7 @@ class FluidmechanicsProblem(problem_base):
                     self.deltaW_int_mid += self.vf.stab_lsic(
                         self.scale_lsic,
                         self.var_v,
-                        residual_p_strong_mid,
+                        self.residual_p_strong_mid[n],
                         self.tau_c_mid[n],
                         self.rho[n],
                         self.dx(M),
@@ -2114,7 +2117,7 @@ class FluidmechanicsProblem(problem_base):
                     self.deltaW_p_old[n] += self.vf.stab_pspg(
                         self.scale_pspg,
                         self.var_p_[j],
-                        residual_v_strong_old,
+                        self.residual_v_strong_old[n],
                         self.tau_m_old[n],
                         self.rho[n],
                         self.dx_p[j](M),
@@ -2124,7 +2127,7 @@ class FluidmechanicsProblem(problem_base):
                     self.deltaW_p_mid[n] += self.vf.stab_pspg(
                         self.scale_pspg,
                         self.var_p_[j],
-                        residual_v_strong_mid,
+                        self.residual_v_strong_mid[n],
                         self.tau_m_mid[n],
                         self.rho[n],
                         self.dx_p[j](M),

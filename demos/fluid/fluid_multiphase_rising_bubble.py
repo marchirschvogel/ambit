@@ -16,7 +16,7 @@ def main():
     # cases (1,2) from ten Eikelder et al. (2024), Brunk and ten Eikelder (2026)
     case = 2
 
-    formulation = "p1p1"  # p2p1, p1p1
+    formulation = "p2p1"  # p2p1, p1p1
 
     if formulation=="p2p1":
         order_vel = 2
@@ -28,9 +28,10 @@ def main():
                       "pspg":   True,
                       "cross":  True,
                       "reysub": True,
-                      "lsic":   True,
+                      "lsic":   False,
                       "cip":    False},
-            "dscales": {"supg": 0.1, "pspg": 0.1, "cross": 0.1, "reysub": 0.1, "lsic": 0.1, "cip": 1e-3},
+            "full_rbvms_coupled": False,
+            "dscales": {"supg": 1e-3, "pspg": 1e-3, "cross": 1e-3, "reysub": 1e-3, "lsic": 1e-3, "cip": 1e-3},
             "mask_bulk": {"tau_m": False, "tau_c": False, "eps": 0.001, "dmin_m": 0.0, "dmin_c": 0.0, "previous_state": False},
             "cscales": {"ct": 2.0, "cv": 2.0, "cnu": 4.0},
             "stab_params": "dt_vel_visc",  # dt_vel, dt_vel_visc, const
@@ -58,7 +59,7 @@ def main():
         "results_to_write": {"fluid": ["velocity", "pressure", "density", "dissipation", "kinetic_energy", "energy_bodyforce"],
                              "phasefield": ["phase", "potential",  "dissipation", "energy", "phasevolumes"]},
         # the 'midfix' for all simulation result file names: will be results_<simname>_<field>.xdmf/.h5
-        "simname": "fluid_multiphase_rising_bubble_"+formulation+"LSIC_case"+str(case),
+        "simname": "fluid_multiphase_rising_bubble_"+formulation+"_case"+str(case),
         # write the initial fields (e.g., the phase field, for visualization/checks)
         "write_initial_fields": True,
         # write iteration counters and solver timings

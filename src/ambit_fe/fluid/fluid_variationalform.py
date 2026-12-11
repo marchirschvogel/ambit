@@ -220,7 +220,7 @@ class variationalform(variationalform_base):
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_v) * v, res_v_strong) * ddomain
 
     def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None):
-        if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
+        if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         elif self.continuity_formulation=="reduced":
             rho_bar = sum(rho) / len(rho)
@@ -229,13 +229,19 @@ class variationalform(variationalform_base):
             raise ValueError("Unknown fluid continuity formulation!")
 
     def stab_lsic(self, sc, tstfnc_v, res_p_strong, tau_c, rho, ddomain, F=None):
-        if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
+        if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             return sc * tau_c * ufl.div(tstfnc_v) * res_p_strong * ddomain
         elif self.continuity_formulation=="reduced":
             rho_bar = sum(rho) / len(rho)
             return sc * tau_c * ufl.div(tstfnc_v) * rho_bar * res_p_strong * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
+
+    def stab_lsic_reduced_ch(self, sc, tstfnc_p, M, res_c, tau_c, rho, ddomain, F=None):
+        assert(self.continuity_formulation=="reduced")
+        rho_bar = sum(rho) / len(rho)
+        return sc * alpha**2. * tau_c * ufl.div(M * ufl.grad(tstfnc_p)) * rho_bar * res_c * ddomain
+
 
     # cross-stress from RBVMS stabilization
     def stab_cross(
@@ -270,7 +276,7 @@ class variationalform(variationalform_base):
 
     def stab_cip(self, sc, tau_cip, rho, p, tstfnc_p, dboundary, F=None, chi=None):
         rho_ = self.get_density(rho, chi=chi)
-        if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
+        if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             rho_bar = sum(rho) / len(rho)
             return sc * ufl.avg(rho_bar*tau_cip/rho_) * ufl.jump(ufl.grad(p), self.n0) * ufl.jump(ufl.grad(tstfnc_p), self.n0) * dboundary
         elif self.continuity_formulation=="reduced":
@@ -599,7 +605,7 @@ class variationalform_ale(variationalform):
 
     def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None):
         # NOTE: J=det(F) already included in res_v_strong
-        if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
+        if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             return sc * ufl.dot(tau_m * ufl.inv(F).T * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         elif self.continuity_formulation=="reduced":
             rho_bar = sum(rho) / len(rho)
@@ -616,6 +622,12 @@ class variationalform_ale(variationalform):
             return sc * tau_c * ufl.inner(ufl.grad(tstfnc_v), ufl.inv(F).T) * rho_bar * res_p_strong * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
+
+    def stab_lsic_reduced_ch(self, sc, tstfnc_p, alpha, M, res_c, tau_c, rho, ddomain, F=None):
+        # NOTE: J=det(F) already included in res_c
+        assert(self.continuity_formulation=="reduced")
+        rho_bar = sum(rho) / len(rho)
+        return sc * alpha**2. * tau_c * ufl.inner(ufl.grad(M * ufl.inv(F).T * ufl.grad(tstfnc_p)), ufl.inv(F).T) * rho_bar * res_c * ddomain
 
     # cross-stress from RBVMS stabilization
     def stab_cross(
@@ -657,7 +669,7 @@ class variationalform_ale(variationalform):
         a_norm = ufl.sqrt(ufl.inner(a, a))
         n = a / a_norm
         J_gamma = J * a_norm
-        if self.continuity_formulation=="conservative" or self.continuity_formulation == "advective":
+        if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             rho_bar = sum(rho) / len(rho)
             return sc * ufl.avg(rho_bar*tau_cip/rho_) * ufl.jump(ufl.inv(F).T * ufl.grad(p), n) * ufl.jump(ufl.inv(F).T * ufl.grad(tstfnc_p), n) * J_gamma("+") * dboundary
         elif self.continuity_formulation=="reduced":

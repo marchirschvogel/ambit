@@ -102,6 +102,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
         self.pbf.phasevar["clip_phi_param_eval"] = self.clip_phi_param_eval
         self.pbf.phasevar["epsilon_clip"] = self.epsilon_clip
         self.pbf.phasevar["smooth_clip"] = self.smooth_clip
+        # pass phasefield constitutive class to be available in fluid - not made use of so far ...
+        self.pbf.phasevar["ma"] = self.pbp.ma
 
         self.pbp.fluidvar["v"] = self.pbf.v
         self.pbp.fluidvar["v_old"] = self.pbf.v_old
@@ -190,9 +192,12 @@ class FluidmechanicsMultiphaseProblem(problem_base):
 
         # in case fluid uses stabilization, collect additional LSIC terms (capillary force contributions handled already inside fluid...)
         if self.pbf.stabilization is not None:
+            self.weakform_stab_rbvms_vprime_coup, self.weakform_stab_rbvms_vprime_coup_old = ufl.as_ufl(0), ufl.as_ufl(0)
+            self.weakform_stab_rbvms_pprime_coup, self.weakform_stab_rbvms_pprime_coup_old = ufl.as_ufl(0), ufl.as_ufl(0)
+            # first do case of reduced mass residual, which needs an extra LSIC term
             if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk"):
                 self.deltaW_int_stabredch, self.deltaW_int_stabredch_old, self.deltaW_int_stabredch_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
-                self.weakform_stab_rbvms_chcoup, self.weakform_stab_rbvms_chcoup_old, self.weakform_stab_rbvms_chcoup_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
+                self.weakform_stab_rbvms_pprime_reduced, self.weakform_stab_rbvms_pprime_reduced_old, self.weakform_stab_rbvms_pprime_reduced_mid = [], [], []
                 for n, M in enumerate(self.pbf.domain_ids):
                     if self.pbf.num_dupl == 1:
                         j = 0
@@ -223,7 +228,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                     self.deltaW_int_stabredch += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
                         self.pbf.var_v,
-                        res_p_ch + (drho/rho_bar) * res_phi_strong,
+                        res_p_ch + (drho/rho_bar) * res_phi_strong,  # reconstructed full mass residual
                         self.pbf.tau_c[n],
                         self.pbf.rho[n],
                         self.pbf.dx(M),
@@ -232,7 +237,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                     self.deltaW_int_stabredch_old += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
                         self.pbf.var_v,
-                        res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old,
+                        res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old,  # reconstructed full mass residual
                         self.pbf.tau_c_old[n],
                         self.pbf.rho[n],
                         self.pbf.dx(M),
@@ -241,47 +246,130 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                     self.deltaW_int_stabredch_mid += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
                         self.pbf.var_v,
-                        res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid,
+                        res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid,  # reconstructed full mass residual
                         self.pbf.tau_c_mid[n],
                         self.pbf.rho[n],
                         self.pbf.dx(M),
                         F=self.pbf.alevar["Fale_mid"],
                     )
 
-                    ##### TODO: Interpolate to phasefield midpoints and investigate consistency of this term...
-                    # self.weakform_stab_rbvms_chcoup += self.pbp.vf.stab_rbvms_chcoup(
-                    #     1.0,
-                    #     self.pbp.phi,
-                    #     self.pbf.rho[n],
-                    #     self.pbf.residual_v_strong[n],
-                    #     self.pbf.tau_m[n],
-                    #     self.pbf.dx(M),
-                    #     w=self.pbp.alevar["w"],
-                    #     F=self.pbp.alevar["Fale"],
-                    #     chi=self.pbf.phasevar["chi"],
-                    # )
-                    # self.weakform_stab_rbvms_chcoup_old += self.pbp.vf.stab_rbvms_chcoup(
-                    #     1.0,
-                    #     self.pbp.phi_old,
-                    #     self.pbf.rho[n],
-                    #     self.pbf.residual_v_strong_old[n],
-                    #     self.pbf.tau_m_old[n],
-                    #     self.pbf.dx(M),
-                    #     w=self.pbp.alevar["w_old"],
-                    #     F=self.pbp.alevar["Fale_old"],
-                    #     chi=self.pbf.phasevar["chi_old"],
-                    # )
-                    # self.weakform_stab_rbvms_chcoup_mid += self.pbp.vf.stab_rbvms_chcoup(
-                    #     1.0,
-                    #     self.pbp.phi_mid,
-                    #     self.pbf.rho[n],
-                    #     self.pbf.residual_v_strong_mid[n],
-                    #     self.pbf.tau_m_mid[n],
-                    #     self.pbf.dx(M),
-                    #     w=self.pbp.alevar["w_mid"],
-                    #     F=self.pbp.alevar["Fale_mid"],
-                    #     chi=self.pbf.phasevar["chi_mid"],
-                    # )
+                    if self.pbf.full_rbvms_coupled:
+                        # additional LSIC term to reduced / Brunk continuity
+                        res_mass = self.pbf.residual_p_strong[n] + res_p_ch + (drho/rho_bar) * res_phi_strong
+                        res_mass_old = self.pbf.residual_p_strong_old[n] + res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old
+                        res_mass_mid = self.pbf.residual_p_strong_mid[n] + res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid
+                        df = list(self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"].keys())[0]
+                        mob = self.pbp.ma[n].mobility(self.pbp.phi, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
+                        mob_old = self.pbp.ma[n].mobility(self.pbp.phi_old, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
+                        mob_mid = self.pbp.ma[n].mobility(self.pbp.phi_mid, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
+                        self.weakform_stab_rbvms_pprime_reduced.append(
+                            self.pbf.vf.stab_lsic_reduced_ch(
+                                self.pbf.scale_lsic,
+                                self.pbf.var_p_[j],
+                                self.pbf.alpha[n],
+                                mob,
+                                res_mass,
+                                self.pbf.tau_c[n],
+                                self.pbf.rho[n],
+                                self.pbf.dx_p[j](M),
+                                F=self.pbf.alevar["Fale"],
+                            )
+                        )
+                        self.weakform_stab_rbvms_pprime_reduced_old.append(
+                            self.pbf.vf.stab_lsic_reduced_ch(
+                                self.pbf.scale_lsic,
+                                self.pbf.var_p_[j],
+                                self.pbf.alpha_old[n],
+                                mob_old,
+                                res_mass_old,
+                                self.pbf.tau_c_old[n],
+                                self.pbf.rho[n],
+                                self.pbf.dx_p[j](M),
+                                F=self.pbf.alevar["Fale_old"],
+                            )
+                        )
+                        self.weakform_stab_rbvms_pprime_reduced_mid.append(
+                            self.pbf.vf.stab_lsic_reduced_ch(
+                                self.pbf.scale_lsic,
+                                self.pbf.var_p_[j],
+                                self.pbf.alpha_mid[n],
+                                mob_mid,
+                                res_mass_mid,
+                                self.pbf.tau_c_mid[n],
+                                self.pbf.rho[n],
+                                self.pbf.dx_p[j](M),
+                                F=self.pbf.alevar["Fale_mid"],
+                            )
+                        )
+
+            for n, M in enumerate(self.pbf.domain_ids):
+                # additional stabilization term that emerges from the velocity and pressure fine scale acting in the phase field equation
+                # only include if user deliberately specifies full RBVMS coupling
+                if self.pbf.full_rbvms_coupled:
+                    # velocity fine scale terms
+                    self.weakform_stab_rbvms_vprime_coup += self.pbp.vf.stab_rbvms_vprime(
+                        self.pbf.scale_supg,
+                        self.pbp.var_phi,
+                        self.pbp.phi,
+                        self.pbf.rho[n],
+                        self.pbf.residual_v_strong[n],
+                        self.pbf.tau_m[n],
+                        self.pbf.dx(M),
+                        w=self.pbp.alevar["w"],
+                        F=self.pbp.alevar["Fale"],
+                        chi=self.pbf.phasevar["chi"],
+                    )
+                    self.weakform_stab_rbvms_vprime_coup_old += self.pbp.vf.stab_rbvms_vprime(
+                        self.pbf.scale_supg,
+                        self.pbp.var_phi,
+                        self.pbp.phi_old,
+                        self.pbf.rho[n],
+                        self.pbf.residual_v_strong_old[n],
+                        self.pbf.tau_m_old[n],
+                        self.pbf.dx(M),
+                        w=self.pbp.alevar["w_old"],
+                        F=self.pbp.alevar["Fale_old"],
+                        chi=self.pbf.phasevar["chi_old"],
+                    )
+                    # pressure fine scale terms
+                    if self.pbf.continuity_formulation=="conservative" or self.pbf.continuity_formulation=="advective":
+                        res_mass = self.pbf.residual_p_strong[n]
+                        res_mass_old = self.pbf.residual_p_strong_old[n]
+                        res_mass_mid = self.pbf.residual_p_strong_mid[n]
+                    elif self.pbf.continuity_formulation=="reduced":
+                        res_mass = self.pbf.residual_p_strong[n] + res_p_ch + (drho/rho_bar) * res_phi_strong
+                        res_mass_old = self.pbf.residual_p_strong_old[n] + res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old
+                        res_mass_mid = self.pbf.residual_p_strong_mid[n] + res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid
+                    else:
+                        raise ValueError("Unknown fluid continuity formulation!")
+                    df = list(self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"].keys())[0]
+                    mob = self.pbp.ma[n].mobility(self.pbp.phi, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
+                    mob_old = self.pbp.ma[n].mobility(self.pbp.phi_old, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
+                    mob_mid = self.pbp.ma[n].mobility(self.pbp.phi_mid, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
+                    self.weakform_stab_rbvms_pprime_coup += self.pbp.vf.stab_rbvms_pprime(
+                        self.pbf.scale_lsic,
+                        self.pbp.var_phi,
+                        self.pbf.alpha[n],
+                        mob,
+                        res_mass,
+                        self.pbf.tau_c[n],
+                        self.pbf.rho[n],
+                        self.pbf.dx(M),
+                        self.pbf.continuity_formulation,
+                        F=self.pbf.alevar["Fale"],
+                    )
+                    self.weakform_stab_rbvms_pprime_coup_old += self.pbp.vf.stab_rbvms_pprime(
+                        self.pbf.scale_lsic,
+                        self.pbp.var_phi,
+                        self.pbf.alpha_old[n],
+                        mob_old,
+                        res_mass_old,
+                        self.pbf.tau_c_old[n],
+                        self.pbf.rho[n],
+                        self.pbf.dx(M),
+                        self.pbf.continuity_formulation,
+                        F=self.pbf.alevar["Fale_old"],
+                    )
 
         # add capillary force to fluid momentum
         if self.pbf.ti.res_eval == "trap":
@@ -303,14 +391,29 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                     if self.pbf.ti.res_eval == "back":
                         self.pbf.weakform_v += self.deltaW_int_stabredch
 
-            # #########
-            # # add missing RBVMS fluid residual to phase field weak form
-            # if self.pbp.ti.res_eval == "trap":
-            #     self.pbp.weakform_phi += self.pbp.timefac * self.weakform_stab_rbvms_chcoup + (1.0 - self.pbp.timefac) * self.weakform_stab_rbvms_chcoup_old
-            # if self.pbp.ti.res_eval == "midp":
-            #     self.pbp.weakform_phi += self.weakform_stab_rbvms_chcoup_mid
-            # if self.pbp.ti.res_eval == "back":
-            #     self.pbp.weakform_phi += self.weakform_stab_rbvms_chcoup
+                    if self.pbf.full_rbvms_coupled:
+                        if not self.pbf.ti.continuity_at_midpoint:
+                            self.pbf.weakform_p[n] += self.weakform_stab_rbvms_pprime_reduced[n]
+                        else:
+                            if self.pbf.ti.res_eval == "trap":
+                                self.pbf.weakform_p[n] += (self.pbf.timefac * self.weakform_stab_rbvms_pprime_reduced[n] + (1.0 - self.pbf.timefac) * self.weakform_stab_rbvms_pprime_reduced_old[n])
+                            if self.pbf.ti.res_eval == "midp":
+                                self.pbf.weakform_p[n] += self.weakform_stab_rbvms_pprime_reduced_mid[n]
+                            if self.pbf.ti.res_eval == "back":
+                                self.pbf.weakform_p[n] += self.weakform_stab_rbvms_pprime_reduced[n]
+
+            if self.pbf.full_rbvms_coupled:
+                # add missing RBVMS fluid residual to phase field weak form stemming from velocity fine scale
+                if self.pbp.ti.res_eval == "trap" or self.pbp.ti.res_eval == "midp":  # NOTE: This is treated same for trap and midp (otherwise, need need to re-evaluate all nonlinear fluid terms with the variables at the phase field midpoint...)
+                    self.pbp.weakform_phi += self.pbp.timefac * self.weakform_stab_rbvms_vprime_coup + (1.0 - self.pbp.timefac) * self.weakform_stab_rbvms_vprime_coup_old
+                if self.pbp.ti.res_eval == "back":
+                    self.pbp.weakform_phi += self.weakform_stab_rbvms_vprime_coup
+                # additional term from pressure fine scale - if we have LSIC
+                if self.pbf.have_lsic:
+                    if self.pbp.ti.res_eval == "trap" or self.pbp.ti.res_eval == "midp":  # NOTE: This is treated same for trap and midp (otherwise, need need to re-evaluate all nonlinear fluid terms with the variables at the phase field midpoint...)
+                        self.pbp.weakform_phi += self.pbp.timefac * self.weakform_stab_rbvms_pprime_coup + (1.0 - self.pbp.timefac) * self.weakform_stab_rbvms_pprime_coup_old
+                    if self.pbp.ti.res_eval == "back":
+                        self.pbp.weakform_phi += self.weakform_stab_rbvms_pprime_coup
 
         if self.pbf.continuity_formulation=="reduced":
             self.deltaW_p_ch, self.deltaW_p_ch_old, self.deltaW_p_ch_mid = [], [], []
@@ -360,9 +463,75 @@ class FluidmechanicsMultiphaseProblem(problem_base):
         # for j in range(self.pbf.num_dupl):
         #     self.weakform_lin_mup.append(ufl.derivative(self.pbp.weakform_mu, self.pbf.p_[j], self.pbf.dp_[j]))
 
+    def compute_stabilization_powers_coup(self, N, t):
+        p_stab_vscale_all, p_stab_pscale_all = ufl.as_ufl(0), ufl.as_ufl(0)
+        p_stab_lsic_red_ch_all = [None]*self.pbf.num_domains
+        # NOTE: residual_p_strong for LSIC currently does not contain reduced continuity terms in case of multiphase flow...
+        for n, M in enumerate(self.pbf.domain_ids):
+            if self.pbf.num_dupl == 1:
+                j = 0
+            else:
+                j = n
+            # if self.pbf.have_lsic:   # TODO: Needs to be fixed!
+            #     if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk"):
+            #         res_mass = self.pbf.residual_p_strong[n] + res_p_ch + (drho/rho_bar) * res_phi_strong
+            #         df = list(self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"].keys())[0]
+            #         mob = self.pbp.ma[n].mobility(self.pbp.phi, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
+            #         p_stab_lsic_red_ch_all[n] = self.pbf.vf.stab_lsic_reduced_ch(
+            #             self.pbf.scale_lsic,
+            #             self.pbf.var_p_[j],
+            #             self.pbf.alpha_mid[n],
+            #             mob_mid,
+            #             res_mass_mid,
+            #             self.pbf.tau_c_mid[n],
+            #             self.pbf.rho[n],
+            #             self.pbf.dx_p[j](M),
+            #             F=self.pbf.alevar["Fale_mid"],
+            #         )
+            #     p_stab_pscale_all += self.pbp.vf.stab_rbvms_pprime(
+            #         self.pbf.scale_lsic,
+            #         self.pbp.mu,  # energy-conjugate solution field is chemical potential!
+            #         self.pbf.alpha[n],
+            #         mob,
+            #         res_mass,
+            #         self.pbf.tau_c[n],
+            #         self.pbf.rho[n],
+            #         self.pbf.dx(M),
+            #         self.pbf.continuity_formulation,
+            #         F=self.pbf.alevar["Fale"],
+            #     )
+            p_stab_vscale_all += self.pbp.vf.stab_rbvms_vprime(
+                self.pbf.scale_supg,
+                self.pbp.mu,  # energy-conjugate solution field is chemical potential!
+                self.pbp.phi,
+                self.pbf.rho[n],
+                self.pbf.residual_v_strong[n],
+                self.pbf.tau_m[n],
+                self.pbf.dx(M),
+                w=self.pbp.alevar["w"],
+                F=self.pbp.alevar["Fale"],
+                chi=self.pbf.phasevar["chi"],
+            )
+
+#         if self.have_lsic:
+#             p_stab_lsic_red_ch_all = sum(p_stab_lsic_red_ch_all)
+#             p_stab_lsic_red_ch = fem.assemble_scalar(fem.form(p_stab_lsic_red_ch_all, entity_maps=self.io.entity_maps))
+#             p_stab_lsic_red_ch = self.comm.allgather(p_stab_lsic_red_ch)
+#             power_lsic_red_ch = sum(p_stab_lsic_red_ch)
+#             self.pbf.io_field.write_output_timeseries(N, t, "fluid_power_lsic_redch", power_lsic_red_ch)
+#
+#             p_stab_pscale = fem.assemble_scalar(fem.form(p_stab_pscale_all, entity_maps=self.io.entity_maps))
+#             p_stab_pscale = self.comm.allgather(p_stab_pscale)
+#             power_pscale = sum(p_stab_pscale)
+#             self.pbp.io_field.write_output_timeseries(N, t, "phasefield_power_pscale_coup", power_pscale)
+
+        p_stab_vscale = fem.assemble_scalar(fem.form(p_stab_vscale_all, entity_maps=self.io.entity_maps))
+        p_stab_vscale = self.comm.allgather(p_stab_vscale)
+        power_vscale = sum(p_stab_vscale)
+        self.pbp.io_field.write_output_timeseries(N, t, "phasefield_power_vscale_coup", power_vscale)
 
     def set_problem_residual_jacobian_forms(self, pre=False):
-        # fluid + pahsefield
+        # fluid + phasefield
         self.pbf.set_problem_residual_jacobian_forms(pre=pre)
         self.pbp.set_problem_residual_jacobian_forms()
         self.set_problem_residual_jacobian_forms_coupling()
@@ -589,6 +758,12 @@ class FluidmechanicsMultiphaseProblem(problem_base):
     def evaluate_post_solve(self, t, N):
         self.pbf.evaluate_post_solve(t, N)
         self.pbp.evaluate_post_solve(t, N)
+        self.evaluate_post_solve_coupling(t, N)
+
+    def evaluate_post_solve_coupling(self, t, N):
+        if "stabilization_powers" in self.pbf.results_to_write and self.pbf.stabilization is not None:
+            if self.pbf.full_rbvms_coupled:
+                self.compute_stabilization_powers_coup(N, t)
 
     def set_output_state(self, N):
         self.pbf.set_output_state(N)
@@ -599,7 +774,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
         self.pbp.write_output(N=N, t=t)
 
     def update(self):
-        # update time step - fluid and ALE
+        # update time step - fluid and phasefield
         self.pbf.update()
         self.pbp.update()
 

@@ -596,6 +596,7 @@ class PhasefieldProblem(problem_base):
                 if self.have_supg:
                     self.phase_field += self.vf.stab_supg(
                         self.scale_supg,
+                        self.var_phi,
                         self.fluidvar["v"],
                         residual_phi_strong,
                         self.tau_m,
@@ -605,6 +606,7 @@ class PhasefieldProblem(problem_base):
                     )
                     self.phase_field_old += self.vf.stab_supg(
                         self.scale_supg,
+                        self.var_phi,
                         self.fluidvar["v_old"],
                         residual_phi_strong_old,
                         self.tau_m_old,
@@ -614,6 +616,7 @@ class PhasefieldProblem(problem_base):
                     )
                     self.phase_field_mid += self.vf.stab_supg(
                         self.scale_supg,
+                        self.var_phi,
                         self.fluidvar["v_mid"],
                         residual_phi_strong_mid,
                         self.tau_m_mid,

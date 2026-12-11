@@ -610,6 +610,7 @@ class FSIMultiphaseProblem(problem_base):
     def evaluate_post_solve(self, t, N):
         self.pbfsi.evaluate_post_solve(t, N)
         self.pbp.evaluate_post_solve(t, N)
+        self.pbfp.evaluate_post_solve_coupling(t, N)
 
     def set_output_state(self, N):
         self.pbfsi.set_output_state(N)
