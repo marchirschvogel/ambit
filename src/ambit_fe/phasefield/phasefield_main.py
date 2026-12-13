@@ -547,10 +547,12 @@ class PhasefieldProblem(problem_base):
             dscales = self.stabilization.get("dscales", {"supg": 1.0})
             self.scale_supg = dscales.get("supg", 1.0)
 
+            self.residual_phi_strong, self.tau_m = [None]*self.num_domains, [None]*self.num_domains
+
             for n, M in enumerate(self.domain_ids):
                 if stab_params=="const":
-                    self.tau_m = h / vscale
-                    self.tau_m_old, self.tau_m_mid = self.tau_m, self.tau_m
+                    self.tau_m[n] = h / vscale
+                    self.tau_m_old, self.tau_m_mid = self.tau_m[n], self.tau_m[n]
                 elif stab_params=="dt_vel":
                     if self.is_ale:
                         v_eff = self.fluidvar["v"] - self.alevar["w"]
@@ -572,22 +574,22 @@ class PhasefieldProblem(problem_base):
 
                     # stabilization parameters can be chosen from a converged (previous) state to reduce degree of nonlinearity (without sacrificing strong residual consistency)
                     if not stab_params_previous_state:
-                        self.tau_m = self.tau_base
+                        self.tau_m[n] = self.tau_base
                         self.tau_m_old = self.tau_base_old
                         self.tau_m_mid = self.tau_base_mid
                     else:
-                        self.tau_m = self.tau_base_old
+                        self.tau_m[n] = self.tau_base_old
                         self.tau_m_old = self.tau_base_old
                         self.tau_m_mid = self.tau_base_old
                 else:
                     raise ValueError("Unknown value for 'stab_params'. Choose either 'const' or 'dt_vel'.")
 
                 if self.scheme_type["res_phi"] == "full":
-                    residual_phi_strong = self.vf.res_phi_strong(self.Jphidot, self.phi, self.ma[n].diffusive_flux(self.mu, self.phi, p=self.fluidvar["p"], F=self.alevar["Fale"], alpha=self.fluidvar["alpha"][n]), v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
+                    self.residual_phi_strong[n] = self.vf.res_phi_strong(self.Jphidot, self.phi, self.ma[n].diffusive_flux(self.mu, self.phi, p=self.fluidvar["p"], F=self.alevar["Fale"], alpha=self.fluidvar["alpha"][n]), v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
                     residual_phi_strong_old = self.vf.res_phi_strong(self.Jphidot_old, self.phi_old, self.ma[n].diffusive_flux(self.mu_old, self.phi_old, p=self.fluidvar["p_old"], F=self.alevar["Fale_old"], alpha=self.fluidvar["alpha_old"][n]), v=self.fluidvar["v_old"], w=self.alevar["w_old"], F=self.alevar["Fale_old"])
                     residual_phi_strong_mid = self.vf.res_phi_strong(self.Jphidot_mid, self.phi_mid, self.ma[n].diffusive_flux(self.mu_mid, self.phi_mid, p=self.fluidvar["p_mid"], F=self.alevar["Fale_mid"], alpha=self.fluidvar["alpha_mid"][n]), v=self.fluidvar["v_mid"], w=self.alevar["w_mid"], F=self.alevar["Fale_mid"])
                 elif self.scheme_type["res_phi"] == "reduced":  # only advection term
-                    residual_phi_strong = self.vf.res_phi_strong_advec(self.phi, v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
+                    self.residual_phi_strong[n] = self.vf.res_phi_strong_advec(self.phi, v=self.fluidvar["v"], w=self.alevar["w"], F=self.alevar["Fale"])
                     residual_phi_strong_old = self.vf.res_phi_strong_advec(self.phi_old, v=self.fluidvar["v_old"], w=self.alevar["w_old"], F=self.alevar["Fale_old"])
                     residual_phi_strong_mid = self.vf.res_phi_strong_advec(self.phi_mid, v=self.fluidvar["v_mid"], w=self.alevar["w_mid"], F=self.alevar["Fale_mid"])
                 else:
@@ -598,8 +600,8 @@ class PhasefieldProblem(problem_base):
                         self.scale_supg,
                         self.var_phi,
                         self.fluidvar["v"],
-                        residual_phi_strong,
-                        self.tau_m,
+                        self.residual_phi_strong[n],
+                        self.tau_m[n],
                         self.dx(M),
                         w=self.alevar["w"],
                         F=self.alevar["Fale"],
@@ -775,6 +777,27 @@ class PhasefieldProblem(problem_base):
         self.io_field.write_output_timeseries(N, t, "phasefield_volume_phase_a", savol)
         self.io_field.write_output_timeseries(N, t, "phasefield_volume_phase_b", sbvol)
 
+    def compute_stabilization_powers(self, N, t):
+        p_stab_supg_all = ufl.as_ufl(0)
+        for n, M in enumerate(self.domain_ids):
+            if self.have_supg:
+                p_stab_supg_all += self.vf.stab_supg(
+                    self.scale_supg,
+                    self.mu,  # energy-conjugate solution field is chemical potential!
+                    self.fluidvar["v"],
+                    self.residual_phi_strong[n],
+                    self.tau_m[n],
+                    self.dx(M),
+                    w=self.alevar["w"],
+                    F=self.alevar["Fale"],
+                )
+
+        if self.have_supg:
+            p_stab_supg = fem.assemble_scalar(fem.form(p_stab_supg_all, entity_maps=self.io.entity_maps))
+            p_stab_supg = self.comm.allgather(p_stab_supg)
+            power_supg = sum(p_stab_supg)
+            self.io_field.write_output_timeseries(N, t, "phasefield_power_supg", power_supg)
+
     def set_problem_residual_jacobian_forms(self):
         ts = time.time()
         utilities.print_status("FEM form compilation for phasefield (Cahn-Hilliard)...", self.comm, e=" ")
@@ -948,6 +971,8 @@ class PhasefieldProblem(problem_base):
             self.compute_energy(N, t)
         if "phasevolumes" in self.results_to_write:
             self.compute_phase_volumes(N, t)
+        if "stabilization_powers" in self.results_to_write and self.stabilization is not None:
+            self.compute_stabilization_powers(N, t)
 
     def set_output_state(self, N):
         pass

@@ -16,7 +16,7 @@ from ..ioroutines import IO_field
 class IO_phasefield(IO_field):
     def __init__(self, pb):
         self.pb = pb
-        self.results_pre = ["dissipation", "energy", "phasevolumes"]
+        self.results_pre = ["dissipation", "energy", "phasevolumes", "stabilization_powers"]
 
     def write_output(self, writemesh=False, N=1, t=0):
         if self.pb.io.indicate_results_by == "time":
@@ -99,6 +99,9 @@ class IO_phasefield(IO_field):
                         pass
                     elif res == "phasevolumes":
                         # only global output
+                        pass
+                    elif res == "stabilization_powers":
+                        # only global output supported, not as field
                         pass
                     else:
                         raise NameError("Unknown output to write for Cahn-Hilliard problem!")
