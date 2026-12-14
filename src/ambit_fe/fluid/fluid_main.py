@@ -2420,7 +2420,7 @@ class FluidmechanicsProblem(problem_base):
         self.tau_a.interpolate(tau_a_proj)
 
     # computes the fluid's total internal power
-    def compute_power(self, N, t):
+    def compute_internal_power(self, N, t):
         if self.is_ale:
             J = ufl.det(self.alevar["Fale"])
         else:
@@ -2441,6 +2441,59 @@ class FluidmechanicsProblem(problem_base):
         internal_power = sum(ip)
 
         self.io_field.write_output_timeseries(N, t, "fluid_internal_power", internal_power)
+
+    # computes the fluid's total kinetic power
+    def compute_kinetic_power(self, N, t):
+        kp_all = ufl.as_ufl(0)
+        for n, M in enumerate(self.domain_ids):
+            if self.fluid_governing_type == "navierstokes_transient":
+                kp_all += ufl.dot(self.vf.f_inert_strong_navierstokes_transient(
+                    self.accmom[n],
+                    self.v,
+                    self.rho[n],
+                    self.Jrhodot_m[n],
+                    w=self.alevar["w"],
+                    F=self.alevar["Fale"],
+                    chi=self.chi_m,
+                ), self.v) * self.dx(M)
+            elif self.fluid_governing_type == "navierstokes_steady":
+                kp_all += ufl.dot(self.vf.f_inert_strong_navierstokes_steady(
+                    self.v,
+                    self.rho[n],
+                    F=self.alevar["Fale"],
+                    chi=self.chi_m,
+                ), self.v) * self.dx(M)
+            elif self.fluid_governing_type == "stokes_transient":
+                kp_all += ufl.dot(self.vf.f_inert_strong_stokes_transient(
+                    self.accmom[n],
+                    self.v,
+                    self.rho[n],
+                    w=self.alevar["w"],
+                    F=self.alevar["Fale"],
+                    chi=self.chi_m,
+                ), self.v) * self.dx(M)
+            elif self.fluid_governing_type == "stokes_steady":
+                pass  # no kinetic term to add for steady Stokes flow
+            else:
+                raise ValueError("Unknown fluid_governing_type!")
+
+        kp = fem.assemble_scalar(fem.form(kp_all, entity_maps=self.io.entity_maps))
+        kp = self.comm.allgather(kp)
+        kinetic_power = sum(kp)
+
+        self.io_field.write_output_timeseries(N, t, "fluid_kinetic_power", kinetic_power)
+
+    # computes the fluid's total power from bodyforces
+    def compute_power_bodyforce(self, N, t):
+        bp_all = ufl.as_ufl(0)
+        for n, M in enumerate(self.domain_ids):
+            bp_all += ufl.dot(self.f_body[n], self.v) * self.dx(M)
+
+        bp = fem.assemble_scalar(fem.form(bp_all, entity_maps=self.io.entity_maps))
+        bp = self.comm.allgather(bp)
+        power_bodyforce = sum(bp)
+
+        self.io_field.write_output_timeseries(N, t, "fluid_power_bodyforce", power_bodyforce)
 
     def compute_mass_conservation(self, N, t):
         mass_form = ufl.as_ufl(0)
@@ -3345,7 +3398,11 @@ class FluidmechanicsProblem(problem_base):
         if self.have_robin_valve:
             self.evaluate_robin_valve(t, self.dp_)
         if "internal_power" in self.results_to_write:
-            self.compute_power(N, t)
+            self.compute_internal_power(N, t)
+        if "kinetic_power" in self.results_to_write:
+            self.compute_kinetic_power(N, t)
+        if "power_bodyforce" in self.results_to_write:
+            self.compute_power_bodyforce(N, t)
         if "membrane" in self.bc_dict.keys() and (
             "strain_energy_membrane" in self.results_to_write or "internal_power_membrane" in self.results_to_write
         ):

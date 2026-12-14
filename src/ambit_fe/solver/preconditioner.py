@@ -63,8 +63,6 @@ class block_precond:
     def create_fieldprec(self, operator_mats):
         ts = time.time()
         utilities.print_status("Creating preconditioner objects...", self.comm, e=" ")
-        # reference to PETSc options
-        opts = PETSc.Options()
 
         self.check_field_size()
         nf = len(operator_mats)
@@ -87,12 +85,39 @@ class block_precond:
                 # add PETSc options
                 if "petsc_options" in self.precond_fields[n].keys():
                     opt_dict = self.precond_fields[n]["petsc_options"]
+                    prefix = f"prec_block_{n}_"
+                    self.ksp_fields[n].setOptionsPrefix(prefix)
+                    opts = PETSc.Options(prefix)
                     for o in opt_dict:
                         opts.setValue(o, opt_dict[o])
                     self.ksp_fields[n].setFromOptions()  # solver options
                     self.ksp_fields[n].getPC().setFromOptions()  # preconditioner options
-                    for key in opts.getAll():
-                        opts.delValue(key)  # clear options - opts.clear() doesn't seem to work?!
+                # print to view some settings...
+                # print(self.ksp_fields[n].getPC().view())
+                if solvetype=="preonly":
+                    assert(not self.schur_action[n]) # need an iterative solver here... not for preonly!
+            elif self.precond_fields[n]["prec"] == "gamg":
+                solvetype = self.precond_fields[n].get("solve", "preonly")
+                self.ksp_fields[n].setType(solvetype)
+                # GMRES or FGMES for inner solve
+                if solvetype == "gmres" or solvetype == "fgmres":
+                    maxiter = self.precond_fields[n].get("maxiter", 1000)
+                    tolrel = self.precond_fields[n].get("tolrel", 1e-5)
+                    tolabs = self.precond_fields[n].get("tolabs", 1e-50)
+                    self.ksp_fields[n].setTolerances(rtol=tolrel, atol=tolabs, divtol=None, max_it=maxiter)
+                self.ksp_fields[n].getPC().setType("gamg")
+                self.ksp_fields[n].getPC().setGAMGType("agg")
+                self.ksp_fields[n].getPC().setGAMGSmooths(0)
+                # add PETSc options
+                if "petsc_options" in self.precond_fields[n].keys():
+                    opt_dict = self.precond_fields[n]["petsc_options"]
+                    prefix = f"prec_block_{n}_"
+                    self.ksp_fields[n].setOptionsPrefix(prefix)
+                    opts = PETSc.Options(prefix)
+                    for o in opt_dict:
+                        opts.setValue(o, opt_dict[o])
+                    self.ksp_fields[n].setFromOptions()  # solver options
+                    self.ksp_fields[n].getPC().setFromOptions()  # preconditioner options
                 # print to view some settings...
                 # print(self.ksp_fields[n].getPC().view())
                 if solvetype=="preonly":

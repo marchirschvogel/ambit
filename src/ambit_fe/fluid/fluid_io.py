@@ -16,7 +16,7 @@ from ..ioroutines import IO_field
 class IO_fluid(IO_field):
     def __init__(self, pb):
         self.pb = pb
-        self.results_pre = ["fibers", "dissipation", "kinetic_energy", "energy_bodyforce", "internal_power", "strain_energy_membrane", "internal_power_membrane", "stabilization_powers"]
+        self.results_pre = ["fibers", "dissipation", "kinetic_energy", "energy_bodyforce", "internal_power", "kinetic_power", "power_bodyforce", "strain_energy_membrane", "internal_power_membrane", "stabilization_powers"]
 
     def write_output(self, writemesh=False, N=1, t=0):
         if self.pb.io.indicate_results_by == "time":
@@ -279,6 +279,12 @@ class IO_fluid(IO_field):
                         pass
                     elif res == "internal_power":
                         # global output - use internal_power_local for distributed version
+                        pass
+                    elif res == "kinetic_power":
+                        # only global output supported, not as field
+                        pass
+                    elif res == "power_bodyforce":
+                        # only global output supported, not as field
                         pass
                     elif res == "strain_energy_membrane":
                         # global output - use strain_energy_membrane_local for distributed version

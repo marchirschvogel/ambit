@@ -237,12 +237,18 @@ class solver_nonlinear:
             raise ValueError("Unknown lin_norm_type option!")
 
         self.print_liniter_every = solver_params.get("print_liniter_every", 1)
-        self.iset_options = solver_params.get("indexset_options", {"lms_to_p": False, "lms_to_v": False, "rom_to_new": False, "merge_prec_mat": False})
+        iset_options = solver_params.get("indexset_options", {"lms_to_p": False, "lms_to_v": False, "rom_to_new": False, "merge_prec_mat": False})
+        self.iset_options = {}
 
         is_option_keys = ["lms_to_p", "lms_to_v", "rom_to_new", "merge_prec_mat"]
         # check
-        for k in self.iset_options.keys():
+        for k in iset_options.keys():
             assert(k in is_option_keys)
+        for k in is_option_keys:
+            if k not in iset_options.keys():
+                self.iset_options[k] = False
+            else:
+                self.iset_options[k] = iset_options[k]
 
         if any(list(self.iset_options.values())):
             self.merge_prec_mat = True
@@ -554,14 +560,29 @@ class solver_nonlinear:
                         self.ksp[npr].getPC().setHYPREType("boomeramg")
 
                         # set additional PETSc options for single-field preconditioner
-                        if "petsc_options" in self.precond_fields[npr].keys():
-                            opt_dict = self.precond_fields[npr]["petsc_options"]
-                            opts = PETSc.Options()
+                        if "petsc_options" in self.precond_fields[npr][0].keys():
+                            opt_dict = self.precond_fields[npr][0]["petsc_options"]
+                            prefix = f"prec_field_{npr}_"
+                            self.ksp[npr].setOptionsPrefix(prefix)
+                            opts = PETSc.Options(prefix)
                             for o in opt_dict:
                                 opts.setValue(o, opt_dict[o])
                             self.ksp[npr].getPC().setFromOptions()
-                            for key in opts.getAll():
-                                opts.delValue(key)  # clear options - opts.clear() doesn't seem to work?!
+
+                    elif self.block_precond[npr] == "gamg":
+                        self.ksp[npr].getPC().setType("gamg")
+                        self.ksp[npr].getPC().setGAMGType("agg")
+                        self.ksp[npr].getPC().setGAMGSmooths(0)
+
+                        # set additional PETSc options for single-field preconditioner
+                        if "petsc_options" in self.precond_fields[npr][0].keys():
+                            opt_dict = self.precond_fields[npr][0]["petsc_options"]
+                            prefix = f"prec_field_{npr}_"
+                            self.ksp[npr].setOptionsPrefix(prefix)
+                            opts = PETSc.Options(prefix)
+                            for o in opt_dict:
+                                opts.setValue(o, opt_dict[o])
+                            self.ksp[npr].getPC().setFromOptions()
 
                     # general outer BGS that can have inner block or single precs - for arbitrary n x n systems!
                     elif self.block_precond[npr] == "BGS_outer":
@@ -600,12 +621,12 @@ class solver_nonlinear:
                         # set additional PETSc options for single-field preconditioner
                         if "petsc_options" in self.precond_fields[npr][0].keys():
                             opt_dict = self.precond_fields[npr][0]["petsc_options"]
-                            opts = PETSc.Options()
+                            prefix = f"prec_field_{npr}_"
+                            self.ksp[npr].setOptionsPrefix(prefix)
+                            opts = PETSc.Options(prefix)
                             for o in opt_dict:
                                 opts.setValue(o, opt_dict[o])
                             self.ksp[npr].getPC().setFromOptions()
-                            for key in opts.getAll():
-                                opts.delValue(key)  # clear options - opts.clear() doesn't seem to work?!
 
                     else:
                         raise ValueError("Currently, only 'amg' is supported as single-field preconditioner.")
@@ -622,12 +643,12 @@ class solver_nonlinear:
                 # set some additional PETSc options
                 if self.petsc_options_ksp[npr] is not None:
                     opt_dict = self.petsc_options_ksp[npr]
-                    petsc_options = PETSc.Options()
+                    prefix = f"solver_field_{npr}_"
+                    self.ksp[npr].setOptionsPrefix(prefix)
+                    petsc_options = PETSc.Options(prefix)
                     for o in opt_dict:
                         petsc_options.setValue(o, opt_dict[o])
                     self.ksp[npr].setFromOptions()
-                    for key in petsc_options.getAll():
-                        petsc_options.delValue(key)  # clear options - petsc_options.clear() doesn't seem to work?!
 
             else:
                 raise NameError("Unknown solvetype!")
@@ -1207,7 +1228,7 @@ class solver_nonlinear_ode(solver_nonlinear):
         self.divcont = None  # currently, no divergence continue action implemented for 0D problems
         self.ptc = False  # not implemented
         self.dt_factor = 1.0  # no error-adaptive stepping implemented so far for 0D problems
-        
+
         self.solvetype = "direct"  # only a direct solver is available for ODE problems
 
         self.solutils = sol_utils(self)
