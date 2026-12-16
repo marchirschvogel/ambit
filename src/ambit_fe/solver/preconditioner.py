@@ -69,29 +69,21 @@ class block_precond:
 
         # set the options
         for n in range(nf):
+            # get inner solve type - preonly or an iterative solver (gmres, fgmres)
+            solvetype = self.precond_fields[n].get("solve", "preonly")
+            # GMRES or FGMES for inner solve
+            if solvetype == "gmres" or solvetype == "fgmres":
+                maxiter = self.precond_fields[n].get("maxiter", 1000)
+                tolrel = self.precond_fields[n].get("tolrel", 1e-5)
+                tolabs = self.precond_fields[n].get("tolabs", 1e-50)
+                self.ksp_fields[n].setTolerances(rtol=tolrel, atol=tolabs, divtol=None, max_it=maxiter)
+            # inner preconditioners
             if self.precond_fields[n]["prec"] == "amg":
-                solvetype = self.precond_fields[n].get("solve", "preonly")
                 self.ksp_fields[n].setType(solvetype)
-                # GMRES or FGMES for inner solve
-                if solvetype == "gmres" or solvetype == "fgmres":
-                    maxiter = self.precond_fields[n].get("maxiter", 1000)
-                    tolrel = self.precond_fields[n].get("tolrel", 1e-5)
-                    tolabs = self.precond_fields[n].get("tolabs", 1e-50)
-                    self.ksp_fields[n].setTolerances(rtol=tolrel, atol=tolabs, divtol=None, max_it=maxiter)
                 amgtype = self.precond_fields[n].get("amgtype", "hypre")
                 self.ksp_fields[n].getPC().setType(amgtype)
                 if amgtype == "hypre":
                     self.ksp_fields[n].getPC().setHYPREType("boomeramg")
-                # add PETSc options
-                if "petsc_options" in self.precond_fields[n].keys():
-                    opt_dict = self.precond_fields[n]["petsc_options"]
-                    prefix = f"prec_block_{n}_"
-                    self.ksp_fields[n].setOptionsPrefix(prefix)
-                    opts = PETSc.Options(prefix)
-                    for o in opt_dict:
-                        opts.setValue(o, opt_dict[o])
-                    self.ksp_fields[n].setFromOptions()  # solver options
-                    self.ksp_fields[n].getPC().setFromOptions()  # preconditioner options
                 # print to view some settings...
                 # print(self.ksp_fields[n].getPC().view())
                 if solvetype=="preonly":
@@ -99,25 +91,29 @@ class block_precond:
             elif self.precond_fields[n]["prec"] == "gamg":
                 solvetype = self.precond_fields[n].get("solve", "preonly")
                 self.ksp_fields[n].setType(solvetype)
-                # GMRES or FGMES for inner solve
-                if solvetype == "gmres" or solvetype == "fgmres":
-                    maxiter = self.precond_fields[n].get("maxiter", 1000)
-                    tolrel = self.precond_fields[n].get("tolrel", 1e-5)
-                    tolabs = self.precond_fields[n].get("tolabs", 1e-50)
-                    self.ksp_fields[n].setTolerances(rtol=tolrel, atol=tolabs, divtol=None, max_it=maxiter)
                 self.ksp_fields[n].getPC().setType("gamg")
-                self.ksp_fields[n].getPC().setGAMGType("agg")
-                self.ksp_fields[n].getPC().setGAMGSmooths(0)
-                # add PETSc options
-                if "petsc_options" in self.precond_fields[n].keys():
-                    opt_dict = self.precond_fields[n]["petsc_options"]
-                    prefix = f"prec_block_{n}_"
-                    self.ksp_fields[n].setOptionsPrefix(prefix)
-                    opts = PETSc.Options(prefix)
-                    for o in opt_dict:
-                        opts.setValue(o, opt_dict[o])
-                    self.ksp_fields[n].setFromOptions()  # solver options
-                    self.ksp_fields[n].getPC().setFromOptions()  # preconditioner options
+                self.ksp_fields[n].getPC().setGAMGType("agg")  # can be overridden by petsc_options
+                self.ksp_fields[n].getPC().setGAMGSmooths(0)  # can be overridden by petsc_options
+                # print to view some settings...
+                # print(self.ksp_fields[n].getPC().view())
+                if solvetype=="preonly":
+                    assert(not self.schur_action[n]) # need an iterative solver here... not for preonly!
+            elif self.precond_fields[n]["prec"] == "asm":  # Additive Schwarz Method
+                solvetype = self.precond_fields[n].get("solve", "preonly")
+                self.ksp_fields[n].setType(solvetype)
+                self.ksp_fields[n].getPC().setType("asm")
+                self.ksp_fields[n].getPC().setASMType(PETSc.PC.ASMType.RESTRICT)  # can be overridden by petsc_options
+                self.ksp_fields[n].getPC().setASMOverlap(1)  # can be overridden by petsc_options
+                # print to view some settings...
+                # print(self.ksp_fields[n].getPC().view())
+                if solvetype=="preonly":
+                    assert(not self.schur_action[n]) # need an iterative solver here... not for preonly!
+            elif self.precond_fields[n]["prec"] == "gasm":  # Generalized Additive Schwarz Method
+                solvetype = self.precond_fields[n].get("solve", "preonly")
+                self.ksp_fields[n].setType(solvetype)
+                self.ksp_fields[n].getPC().setType("gasm")
+                self.ksp_fields[n].getPC().setGASMType(PETSc.PC.GASMType.RESTRICT)  # can be overridden by petsc_options
+                self.ksp_fields[n].getPC().setGASMOverlap(1)  # can be overridden by petsc_options
                 # print to view some settings...
                 # print(self.ksp_fields[n].getPC().view())
                 if solvetype=="preonly":
@@ -136,6 +132,17 @@ class block_precond:
             if not self.schur_action[n]:
                 self.ksp_fields[n].setOperators(operator_mats[n])
             # self.ksp_fields[n].getPC().setUp() # seems to break the solver when a direct prec is used! Needed???!
+
+            # add PETSc options
+            if "petsc_options" in self.precond_fields[n].keys():
+                opt_dict = self.precond_fields[n]["petsc_options"]
+                prefix = f"prec_block_{n}_"
+                self.ksp_fields[n].setOptionsPrefix(prefix)
+                opts = PETSc.Options(prefix)
+                for o in opt_dict:
+                    opts.setValue(o, opt_dict[o])
+                self.ksp_fields[n].setFromOptions()  # solver options
+                self.ksp_fields[n].getPC().setFromOptions()  # preconditioner options
 
         te = time.time() - ts
         utilities.print_status("t = %.4f s" % (te), self.comm)

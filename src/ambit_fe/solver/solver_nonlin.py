@@ -559,30 +559,20 @@ class solver_nonlinear:
                         self.ksp[npr].getPC().setType("hypre")
                         self.ksp[npr].getPC().setHYPREType("boomeramg")
 
-                        # set additional PETSc options for single-field preconditioner
-                        if "petsc_options" in self.precond_fields[npr][0].keys():
-                            opt_dict = self.precond_fields[npr][0]["petsc_options"]
-                            prefix = f"prec_field_{npr}_"
-                            self.ksp[npr].setOptionsPrefix(prefix)
-                            opts = PETSc.Options(prefix)
-                            for o in opt_dict:
-                                opts.setValue(o, opt_dict[o])
-                            self.ksp[npr].getPC().setFromOptions()
-
                     elif self.block_precond[npr] == "gamg":
                         self.ksp[npr].getPC().setType("gamg")
-                        self.ksp[npr].getPC().setGAMGType("agg")
-                        self.ksp[npr].getPC().setGAMGSmooths(0)
+                        self.ksp[npr].getPC().setGAMGType("agg")  # can be overridden by petsc_options
+                        self.ksp[npr].getPC().setGAMGSmooths(0)  # can be overridden by petsc_options
 
-                        # set additional PETSc options for single-field preconditioner
-                        if "petsc_options" in self.precond_fields[npr][0].keys():
-                            opt_dict = self.precond_fields[npr][0]["petsc_options"]
-                            prefix = f"prec_field_{npr}_"
-                            self.ksp[npr].setOptionsPrefix(prefix)
-                            opts = PETSc.Options(prefix)
-                            for o in opt_dict:
-                                opts.setValue(o, opt_dict[o])
-                            self.ksp[npr].getPC().setFromOptions()
+                    elif self.block_precond[npr] == "asm":  # Additive Schwarz Method
+                        self.ksp[npr].getPC().setType("asm")
+                        self.ksp[npr].getPC().setASMType(PETSc.PC.GASMType.RESTRICT)  # can be overridden by petsc_options
+                        self.ksp[npr].getPC().setASMOverlap(1)  # can be overridden by petsc_options
+
+                    elif self.block_precond[npr] == "gasm":  # Generalized Additive Schwarz Method
+                        self.ksp[npr].getPC().setType("gasm")
+                        self.ksp[npr].getPC().setGASMType(PETSc.PC.GASMType.RESTRICT)  # can be overridden by petsc_options
+                        self.ksp[npr].getPC().setGASMOverlap(1)  # can be overridden by petsc_options
 
                     # general outer BGS that can have inner block or single precs - for arbitrary n x n systems!
                     elif self.block_precond[npr] == "BGS_outer":
@@ -618,16 +608,6 @@ class solver_nonlinear:
                         self.ksp[npr].getPC().setType("hypre")
                         self.ksp[npr].getPC().setHYPREType("boomeramg")
 
-                        # set additional PETSc options for single-field preconditioner
-                        if "petsc_options" in self.precond_fields[npr][0].keys():
-                            opt_dict = self.precond_fields[npr][0]["petsc_options"]
-                            prefix = f"prec_field_{npr}_"
-                            self.ksp[npr].setOptionsPrefix(prefix)
-                            opts = PETSc.Options(prefix)
-                            for o in opt_dict:
-                                opts.setValue(o, opt_dict[o])
-                            self.ksp[npr].getPC().setFromOptions()
-
                     else:
                         raise ValueError("Currently, only 'amg' is supported as single-field preconditioner.")
 
@@ -640,7 +620,17 @@ class solver_nonlinear:
                 )
                 self.ksp[npr].setMonitor(lambda ksp, its, rnorm: self.solutils.print_linear_iter(its, rnorm))
 
-                # set some additional PETSc options
+                # set additional PETSc options for single-field preconditioner
+                if "petsc_options" in self.precond_fields[npr][0].keys():
+                    opt_dict = self.precond_fields[npr][0]["petsc_options"]
+                    prefix = f"prec_field_{npr}_"
+                    self.ksp[npr].setOptionsPrefix(prefix)
+                    opts = PETSc.Options(prefix)
+                    for o in opt_dict:
+                        opts.setValue(o, opt_dict[o])
+                    self.ksp[npr].getPC().setFromOptions()
+
+                # set some additional PETSc options for the solver
                 if self.petsc_options_ksp[npr] is not None:
                     opt_dict = self.petsc_options_ksp[npr]
                     prefix = f"solver_field_{npr}_"

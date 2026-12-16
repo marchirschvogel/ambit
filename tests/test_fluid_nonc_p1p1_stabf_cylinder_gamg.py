@@ -34,7 +34,6 @@ def test_main():
     SOLVER_PARAMS = {
         "solve_type": "iterative",
         "iterative_solver": "fgmres",
-        # "block_precond": "s2x2full",
         "block_precond": "gamg",
         "precond_fields": [{"petsc_options": {"pc_gamg_type": "agg",
                                               "pc_gamg_agg_nsmooths": 0,
