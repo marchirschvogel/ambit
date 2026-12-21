@@ -321,7 +321,7 @@ class AleProblem(problem_base):
         with self.r_d.localForm() as r_local:
             r_local.set(0.0)
         fem.petsc.assemble_vector(self.r_d, self.res_d)
-        fem.apply_lifting(
+        fem.petsc.apply_lifting(
             self.r_d,
             [self.jac_dd],
             [self.dbcs],
@@ -329,7 +329,7 @@ class AleProblem(problem_base):
             alpha=-1.0,
         )
         self.r_d.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-        fem.set_bc(self.r_d, self.dbcs, x0=self.d.x.petsc_vec, alpha=-1.0)
+        fem.petsc.set_bc(self.r_d, self.dbcs, x0=self.d.x.petsc_vec, alpha=-1.0)
 
         self.r_list[0] = self.r_d
 

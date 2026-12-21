@@ -722,7 +722,7 @@ class SolidmechanicsFlow0DProblem(problem_base):
             )  # already multiplied by time-integration factor
             self.k_us_vec[i].ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
             # set zeros at DBC entries
-            fem.set_bc(
+            fem.petsc.set_bc(
                 self.k_us_vec[i],
                 self.pbs.dbcs,
                 x0=self.pbs.u.x.petsc_vec,

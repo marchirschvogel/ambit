@@ -362,7 +362,7 @@ class FSIMultiphaseProblem(problem_base):
             with self.r_ls.localForm() as r_local:
                 r_local.set(0.0)
             fem.petsc.assemble_vector(self.r_ls, self.res_ls)
-            # fem.apply_lifting(
+            # fem.petsc.apply_lifting(
             #     self.r_ls,
             #     [self.jac_lsls],
             #     [self.dbcs_lmss],
@@ -370,7 +370,7 @@ class FSIMultiphaseProblem(problem_base):
             #     alpha=-1.0,
             # )
             self.r_ls.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-            # fem.set_bc(self.r_ls, self.dbcs_lmss, x0=self.lmss.x.petsc_vec, alpha=-1.0)
+            # fem.petsc.set_bc(self.r_ls, self.dbcs_lmss, x0=self.lmss.x.petsc_vec, alpha=-1.0)
 
     def assemble_stiffness(self, t, subsolver=None):
         if self.pbfsi.fsi_system == "neumann_neumann":

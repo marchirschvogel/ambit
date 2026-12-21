@@ -566,7 +566,7 @@ class solver_nonlinear:
 
                     elif self.block_precond[npr] == "asm":  # Additive Schwarz Method
                         self.ksp[npr].getPC().setType("asm")
-                        self.ksp[npr].getPC().setASMType(PETSc.PC.GASMType.RESTRICT)  # can be overridden by petsc_options
+                        self.ksp[npr].getPC().setASMType(PETSc.PC.ASMType.RESTRICT)  # can be overridden by petsc_options
                         self.ksp[npr].getPC().setASMOverlap(1)  # can be overridden by petsc_options
 
                     elif self.block_precond[npr] == "gasm":  # Generalized Additive Schwarz Method

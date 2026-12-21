@@ -2913,7 +2913,7 @@ class FluidmechanicsProblem(problem_base):
         with self.r_v.localForm() as r_local:
             r_local.set(0.0)
         fem.petsc.assemble_vector(self.r_v, self.res_v)
-        fem.apply_lifting(
+        fem.petsc.apply_lifting(
             self.r_v,
             [self.jac_vv],
             [self.dbcs],
@@ -2921,7 +2921,7 @@ class FluidmechanicsProblem(problem_base):
             alpha=-1.0,
         )
         self.r_v.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-        fem.set_bc(self.r_v, self.dbcs, x0=self.v.x.petsc_vec, alpha=-1.0)
+        fem.petsc.set_bc(self.r_v, self.dbcs, x0=self.v.x.petsc_vec, alpha=-1.0)
 
         # assemble pressure rhs vector
         with self.r_p.localForm() as r_local:
@@ -2929,7 +2929,7 @@ class FluidmechanicsProblem(problem_base):
         fem.petsc.assemble_vector(self.r_p, self.res_p)
         if self.num_dupl > 1:
             for j in range(self.num_dupl):
-                fem.apply_lifting(
+                fem.petsc.apply_lifting(
                     self.r_p,
                     [self.jac_pp[j]],
                     [self.dbcs_pres],
@@ -2937,7 +2937,7 @@ class FluidmechanicsProblem(problem_base):
                     alpha=-1.0,
                 )
         else:
-            fem.apply_lifting(
+            fem.petsc.apply_lifting(
                 self.r_p,
                 [self.jac_pp],
                 [self.dbcs_pres],
@@ -2947,9 +2947,9 @@ class FluidmechanicsProblem(problem_base):
         self.r_p.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
         if self.num_dupl > 1:
             for j in range(self.num_dupl):
-                fem.set_bc(self.r_p, self.dbcs_pres, x0=self.p_[j].x.petsc_vec, alpha=-1.0)
+                fem.petsc.set_bc(self.r_p, self.dbcs_pres, x0=self.p_[j].x.petsc_vec, alpha=-1.0)
         else:
-            fem.set_bc(self.r_p, self.dbcs_pres, x0=self.p.x.petsc_vec, alpha=-1.0)
+            fem.petsc.set_bc(self.r_p, self.dbcs_pres, x0=self.p.x.petsc_vec, alpha=-1.0)
 
         self.r_list[0] = self.r_v
         self.r_list[1] = self.r_p
@@ -3015,7 +3015,7 @@ class FluidmechanicsProblem(problem_base):
                 )  # already multiplied by time-integration factor
                 self.k_vz_vec[i].ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
                 # set zeros at DBC entries
-                fem.set_bc(self.k_vz_vec[i], self.dbcs, x0=self.v.x.petsc_vec, alpha=0.0)
+                fem.petsc.set_bc(self.k_vz_vec[i], self.dbcs, x0=self.v.x.petsc_vec, alpha=0.0)
 
             # set columns
             for i in range(len(self.col_ids)):

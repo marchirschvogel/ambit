@@ -781,7 +781,7 @@ class FluidmechanicsConstraintProblem(problem_base):
             )  # already multiplied by time-integration factor
             self.k_vs_vec[i].ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
             # set zeros at DBC entries
-            fem.set_bc(
+            fem.petsc.set_bc(
                 self.k_vs_vec[i],
                 self.pbf.dbcs,
                 x0=self.pbf.v.x.petsc_vec,

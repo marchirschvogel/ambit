@@ -445,7 +445,7 @@ class ScatraProblem(problem_base):
             with self.r_c[i].localForm() as r_local:
                 r_local.set(0.0)
             fem.petsc.assemble_vector(self.r_c[i], self.res_c[i])
-            fem.apply_lifting(
+            fem.petsc.apply_lifting(
                 self.r_c[i],
                 [self.jac_cc[i][i]],
                 [self.dbcs[i]],
@@ -453,7 +453,7 @@ class ScatraProblem(problem_base):
                 alpha=-1.0,
             )
             self.r_c[i].ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-            fem.set_bc(self.r_c[i], self.dbcs[i], x0=self.c["c" + str(i+1)].x.petsc_vec, alpha=-1.0)
+            fem.petsc.set_bc(self.r_c[i], self.dbcs[i], x0=self.c["c" + str(i+1)].x.petsc_vec, alpha=-1.0)
 
             self.r_list[i] = self.r_c[i]
 

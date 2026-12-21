@@ -1,0 +1,21 @@
+<Xdmf Version="3.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <Domain>
+    <Grid Name="Grid" GridType="Uniform">
+      <Geometry GeometryType="XYZ">
+        <DataItem Dimensions="13470 3" Format="HDF">
+          mesh_domain.h5:/nodes
+        </DataItem>
+      </Geometry>
+      <Topology NodesPerElement="4" NumberOfElements="67967" TopologyType="Tetrahedron">
+        <DataItem DataType="Int" Dimensions="67967 4" Format="HDF">
+          mesh_domain.h5:/cells
+        </DataItem>
+      </Topology>
+      <Attribute AttributeType="Scalar" Center="Cell" Name="id">
+        <DataItem DataType="Int" Dimensions="67967" Format="HDF">
+          mesh_domain.h5:/id
+        </DataItem>
+      </Attribute>
+    </Grid>
+  </Domain>
+</Xdmf>

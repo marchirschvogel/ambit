@@ -842,7 +842,7 @@ class PhasefieldProblem(problem_base):
         with self.r_phi.localForm() as r_local:
             r_local.set(0.0)
         fem.petsc.assemble_vector(self.r_phi, self.res_phi)
-        fem.apply_lifting(
+        fem.petsc.apply_lifting(
             self.r_phi,
             [self.jac_phiphi],
             [self.dbcs],
@@ -850,7 +850,7 @@ class PhasefieldProblem(problem_base):
             alpha=-1.0,
         )
         self.r_phi.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-        fem.set_bc(self.r_phi, self.dbcs, x0=self.phi.x.petsc_vec, alpha=-1.0)
+        fem.petsc.set_bc(self.r_phi, self.dbcs, x0=self.phi.x.petsc_vec, alpha=-1.0)
 
         with self.r_mu.localForm() as r_local:
             r_local.set(0.0)

@@ -1,0 +1,24 @@
+<Xdmf Version="3.0">
+  <Domain>
+    <Grid Name="Grid">
+      <Geometry GeometryType="XYZ">
+        <DataItem Dimensions="9126 3" Format="HDF">fibers.h5:/nodes</DataItem>
+      </Geometry>
+      <Topology NodesPerElement="4" NumberOfElements="28841" TopologyType="tetrahedron">
+        <DataItem DataType="Int" Dimensions="28841 4" Format="HDF">fibers.h5:/cells</DataItem>
+      </Topology>
+      <Attribute AttributeType="Vector" Center="Node" Name="fiber">
+        <DataItem DataType="Float" Dimensions="9126 3" Format="HDF">fibers.h5:/Mesh/mesh/fiber</DataItem>
+      </Attribute>
+      <Attribute AttributeType="Vector" Center="Node" Name="sheet">
+        <DataItem DataType="Float" Dimensions="9126 3" Format="HDF">fibers.h5:/Mesh/mesh/sheet</DataItem>
+      </Attribute>
+      <Attribute AttributeType="Vector" Center="Node" Name="normal">
+        <DataItem DataType="Float" Dimensions="9126 3" Format="HDF">fibers.h5:/Mesh/mesh/normal</DataItem>
+      </Attribute>
+      <Attribute AttributeType="Scalar" Center="Node" Name="alpha">
+        <DataItem DataType="Float" Dimensions="9126 1" Format="HDF">fibers.h5:/Mesh/mesh/alpha</DataItem>
+      </Attribute>
+    </Grid>
+  </Domain>
+</Xdmf>

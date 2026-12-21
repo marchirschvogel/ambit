@@ -1862,7 +1862,7 @@ class SolidmechanicsProblem(problem_base):
         with self.r_u.localForm() as r_local:
             r_local.set(0.0)
         fem.petsc.assemble_vector(self.r_u, self.res_u)
-        fem.apply_lifting(
+        fem.petsc.apply_lifting(
             self.r_u,
             [self.jac_uu],
             [self.dbcs],
@@ -1870,7 +1870,7 @@ class SolidmechanicsProblem(problem_base):
             alpha=-1.0,
         )
         self.r_u.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-        fem.set_bc(self.r_u, self.dbcs, x0=self.u.x.petsc_vec, alpha=-1.0)
+        fem.petsc.set_bc(self.r_u, self.dbcs, x0=self.u.x.petsc_vec, alpha=-1.0)
 
         self.r_list[0] = self.r_u
 
@@ -1891,7 +1891,7 @@ class SolidmechanicsProblem(problem_base):
             with self.r_phyd.localForm() as r_local:
                 r_local.set(0.0)
             fem.petsc.assemble_vector(self.r_phyd, self.res_phyd)
-            fem.apply_lifting(
+            fem.petsc.apply_lifting(
                 self.r_phyd,
                 [self.jac_phydphyd],
                 [self.dbcs_poro],
@@ -1899,7 +1899,7 @@ class SolidmechanicsProblem(problem_base):
                 alpha=-1.0,
             )
             self.r_phyd.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-            fem.set_bc(self.r_phyd, self.dbcs_poro, x0=self.phyd.x.petsc_vec, alpha=-1.0)
+            fem.petsc.set_bc(self.r_phyd, self.dbcs_poro, x0=self.phyd.x.petsc_vec, alpha=-1.0)
 
             self.r_list[off] = self.r_phyd
 

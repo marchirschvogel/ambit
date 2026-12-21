@@ -618,7 +618,7 @@ class FSIProblem(problem_base):
             with self.r_l.localForm() as r_local:
                 r_local.set(0.0)
             fem.petsc.assemble_vector(self.r_l, self.res_l)
-            fem.apply_lifting(
+            fem.petsc.apply_lifting(
                 self.r_l,
                 [self.jac_ll],
                 [self.dbcs_lm],
@@ -626,7 +626,7 @@ class FSIProblem(problem_base):
                 alpha=-1.0,
             )
             self.r_l.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-            fem.set_bc(self.r_l, self.dbcs_lm, x0=self.lm.x.petsc_vec, alpha=-1.0)
+            fem.petsc.set_bc(self.r_l, self.dbcs_lm, x0=self.lm.x.petsc_vec, alpha=-1.0)
 
         if self.fsi_interface_motion=="solid_governed":
             self.evaluate_residual_dbc_coupling_solid_ale()
@@ -782,7 +782,7 @@ class FSIProblem(problem_base):
     def evaluate_residual_forces_interface(self):
         with self.r_reac_sol.localForm() as r_local: r_local.set(0.0)
         fem.petsc.assemble_vector(self.r_reac_sol, self.pbs.res_u)
-        fem.apply_lifting(
+        fem.petsc.apply_lifting(
             self.r_reac_sol,
             [self.pbs.jac_uu],
             [self.dbcs_coup_fluid_solid],
