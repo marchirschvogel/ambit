@@ -590,6 +590,7 @@ class Ambit:
             ce_fs = [constitutive_params[0][0], constitutive_params[1][0]]
             io = ioroutines.IO_fsi(io_params, ce_fs, entity_maps=self.entity_maps, comm=self.comm)
             io.readin_mesh()
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
             assert(fem_params[0][0]["quad_degree"]==fem_params[1][0]["quad_degree"])  # in FSI, these should be the same...
             bc_all = [x for xs in boundary_conditions for x in xs]
             io.create_integration_measures(io.mesh, io.domain_ids[0], io.domain_ids[1], coupling_params[0]["coupling_fsi"]["interface"], qdeg, qrule, bcdict=bc_all)

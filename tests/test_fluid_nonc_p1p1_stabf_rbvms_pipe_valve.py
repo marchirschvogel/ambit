@@ -66,6 +66,7 @@ def test_main():
         "order_vel": 1,
         "order_pres": 1,
         "quad_degree": 5,
+        "quad_rule": "xiao_gimbutas",  # new default for quadratic tets since dolfinx v12 ...
         "momentum_formulation": "advective",  # advective (default), conservative
         "stabilization": {
             "types": {"supg": True, "pspg": True, "lsic": True, "cross": True, "reysub": True},
@@ -133,9 +134,9 @@ def test_main():
     v_corr = np.zeros(3 * len(check_node))
 
     # correct results
-    v_corr[0] = 3.0622323628770811E+00  # x
-    v_corr[1] = -1.0344919767814625E+02  # y
-    v_corr[2] = -5.0128203955470616E+02  # z
+    v_corr[0] = 3.0622028092444844E+00  # x
+    v_corr[1] = -1.0344880660881644E+02  # y
+    v_corr[2] = -5.0128191893300493E+02  # z
 
     check1 = ambit_fe.resultcheck.results_check_node(
         problem.mp.v,

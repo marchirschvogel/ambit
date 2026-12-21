@@ -65,6 +65,7 @@ def test_main():
         "order_disp": 2,
         "order_pres": 1,
         "quad_degree": 5,
+        "quad_rule": "xiao_gimbutas",  # new default for quadratic tets since dolfinx v12 ...
         "incompressibility": "full",
     }
 
@@ -114,7 +115,7 @@ def test_main():
     s_corr = np.zeros(problem.mp.pb0.cardvasc0D.numdof)
 
     # correct 0D results
-    s_corr[0] = 4.1613784331931276e00
+    s_corr[0] = 4.1584877622922525E+00
 
     check1 = ambit_fe.resultcheck.results_check_vec_sq(problem.mp.pb0.s, s_corr, problem.mp.comm, tol=tol)
     success = ambit_fe.resultcheck.success_check([check1], problem.mp.comm)
