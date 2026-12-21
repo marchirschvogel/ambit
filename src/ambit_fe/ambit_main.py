@@ -85,7 +85,8 @@ class Ambit:
             ce_s = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_s, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_solid = 0
 
@@ -116,7 +117,8 @@ class Ambit:
             ce_f = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid = 0
 
@@ -147,7 +149,8 @@ class Ambit:
             ce_a = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_a, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_ale = 0
 
@@ -179,7 +182,8 @@ class Ambit:
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid, io.m_id_ale = 0, 0
 
@@ -215,7 +219,8 @@ class Ambit:
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid, io.m_id_ale = 0, 0
 
@@ -253,7 +258,8 @@ class Ambit:
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid, io.m_id_phase = 0, 0
 
@@ -290,7 +296,8 @@ class Ambit:
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid, io.m_id_phase, io.m_id_ale = 0, 0, 0
 
@@ -337,7 +344,8 @@ class Ambit:
             ce_s = [constitutive_params[0][0]]
             io = ioroutines.IO(io_params, ce_s, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_solid = 0
 
@@ -372,7 +380,8 @@ class Ambit:
             ce_s = [constitutive_params[0][0]]
             io = ioroutines.IO(io_params, ce_s, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_solid = 0
 
@@ -406,7 +415,8 @@ class Ambit:
             ce_f = [constitutive_params[0][0]]
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid = 0
 
@@ -442,7 +452,8 @@ class Ambit:
             ce_s = [constitutive_params[0][0]]
             io = ioroutines.IO(io_params, ce_s, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_solid = 0
 
@@ -479,9 +490,10 @@ class Ambit:
             ce_fs = [constitutive_params[0][0], constitutive_params[1][0]]
             io = ioroutines.IO_fsi(io_params, ce_fs, entity_maps=self.entity_maps, comm=self.comm)
             io.readin_mesh()
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
             assert(fem_params[0][0]["quad_degree"]==fem_params[1][0]["quad_degree"])  # in FSI, these should be the same...
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.create_integration_measures(io.mesh, io.domain_ids[0], io.domain_ids[1], coupling_params["coupling_fsi"]["interface"], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            io.create_integration_measures(io.mesh, io.domain_ids[0], io.domain_ids[1], coupling_params["coupling_fsi"]["interface"], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)  # we want the fields on the master, entity maps will restrict
             io.create_submeshes()
             io.m_id_solid, io.m_id_fluid, io.m_id_ale = 0, 1, 1
@@ -527,9 +539,10 @@ class Ambit:
             ce_fs = [constitutive_params[0][0], constitutive_params[1][0]]
             io = ioroutines.IO_fsi(io_params, ce_fs, entity_maps=self.entity_maps, comm=self.comm)
             io.readin_mesh()
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
             assert(fem_params[0][0]["quad_degree"]==fem_params[1][0]["quad_degree"])  # in FSI, these should be the same...
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.create_integration_measures(io.mesh, io.domain_ids[0], io.domain_ids[1], coupling_params[0]["coupling_fsi"]["interface"], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            io.create_integration_measures(io.mesh, io.domain_ids[0], io.domain_ids[1], coupling_params[0]["coupling_fsi"]["interface"], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)  # we want the fields on the master, entity maps will restrict
             io.create_submeshes()
             io.m_id_solid, io.m_id_fluid, io.m_id_ale = 0, 1, 1
@@ -579,7 +592,7 @@ class Ambit:
             io.readin_mesh()
             assert(fem_params[0][0]["quad_degree"]==fem_params[1][0]["quad_degree"])  # in FSI, these should be the same...
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.create_integration_measures(io.mesh, io.domain_ids[0], io.domain_ids[1], coupling_params[0]["coupling_fsi"]["interface"], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            io.create_integration_measures(io.mesh, io.domain_ids[0], io.domain_ids[1], coupling_params[0]["coupling_fsi"]["interface"], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)  # we want the fields on the master, entity maps will restrict
             io.create_submeshes()
             io.m_id_solid, io.m_id_fluid, io.m_id_phase, io.m_id_ale = 0, 1, 1, 1
@@ -629,7 +642,8 @@ class Ambit:
             ce_s = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_s, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_solid = 0
 
@@ -661,7 +675,8 @@ class Ambit:
             ce_f = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid = 0
 
@@ -694,7 +709,8 @@ class Ambit:
             io = ioroutines.IO(io_params, ce_f, self.entity_maps, self.comm)
             io.readin_mesh()
             bc_all = [x for xs in boundary_conditions for x in xs]
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0][0]["quad_degree"], bcdict=bc_all)
+            qdeg, qrule = fem_params[0][0]["quad_degree"], fem_params[0][0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=bc_all)
             io.set_mesh_fields(io.mesh)
             io.m_id_fluid, io.m_id_ale = 0, 0
 
@@ -729,7 +745,8 @@ class Ambit:
             ce_p = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_p, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_phase = 0
 
@@ -760,7 +777,8 @@ class Ambit:
             ce_sc = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_sc[0], self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_scatra = 0
 
@@ -793,7 +811,8 @@ class Ambit:
             ce_e = [constitutive_params[0]]
             io = ioroutines.IO(io_params, ce_e, self.entity_maps, self.comm)
             io.readin_mesh()
-            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], fem_params[0]["quad_degree"], bcdict=boundary_conditions)
+            qdeg, qrule = fem_params[0]["quad_degree"], fem_params[0].get("quad_rule", "default")
+            io.dx, io.bmeasures = io.create_integration_measures(io.mesh, [io.mt_d, io.mt_b, io.mt_sb], qdeg, qrule, bcdict=boundary_conditions)
             io.set_mesh_fields(io.mesh)
             io.m_id_ep = 0
 

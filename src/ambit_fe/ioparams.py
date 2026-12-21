@@ -134,6 +134,7 @@ def check_params_fem_solid(params):
         "prestress_initial_only",
         "prestress_ptc",
         "quad_degree",
+        "quad_rule",
     ]
 
     for k in params.keys():
@@ -154,6 +155,7 @@ def check_params_fem_fluid(params):
         "prestress_kinetic",
         "prestress_ptc",
         "quad_degree",
+        "quad_rule",
         "stabilization",
     ]
 
@@ -163,7 +165,7 @@ def check_params_fem_fluid(params):
 
 
 def check_params_fem_ale(params):
-    valid_params = ["order_disp", "quad_degree"]
+    valid_params = ["order_disp", "quad_degree", "quad_rule"]
 
     for k in params.keys():
         if k not in valid_params:
@@ -171,7 +173,7 @@ def check_params_fem_ale(params):
 
 
 def check_params_fem_phasefield(params):
-    valid_params = ["order_phi", "order_mu", "quad_degree", "phi_range", "stabilization"]
+    valid_params = ["order_phi", "order_mu", "quad_degree", "quad_rule", "phi_range", "stabilization"]
 
     for k in params.keys():
         if k not in valid_params:
@@ -179,7 +181,7 @@ def check_params_fem_phasefield(params):
 
 
 def check_params_fem_scatra(params):
-    valid_params = ["order_conc", "quad_degree"]
+    valid_params = ["order_conc", "quad_degree", "quad_rule"]
 
     for k in params.keys():
         if k not in valid_params:
@@ -187,7 +189,7 @@ def check_params_fem_scatra(params):
 
 
 def check_params_fem_electrophysiology(params):
-    valid_params = ["order_phi", "quad_degree"]
+    valid_params = ["order_phi", "quad_degree", "quad_rule"]
 
     for k in params.keys():
         if k not in valid_params:

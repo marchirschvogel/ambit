@@ -187,7 +187,7 @@ class IO:
             raise AttributeError("Your mesh seems to be 1D! Not supported!")
 
     # create domain and boundary integration measures
-    def create_integration_measures(self, msh, mt_data, qdeg, bcdict=None):
+    def create_integration_measures(self, msh, mt_data, qdeg, qrule, bcdict=None):
         if all(isinstance(x, int) for x in self.domain_ids[0]):
             pass
         else: # can only be a locator function otherwise
@@ -214,19 +214,19 @@ class IO:
                 "dx",
                 domain=msh,
                 subdomain_data=mt_data[0],
-                metadata={"quadrature_degree": qdeg},
+                metadata={"quadrature_degree": qdeg, "quadrature_rule": qrule},
             )
         else:
             # if we don't have meshtags, create them out of locator functions
             domain_tags = mesh.meshtags(msh, msh.topology.dim, domain_indices[sorter_domain_indices], domain_markers[sorter_domain_indices])
-            dx = ufl.Measure("dx", domain=msh, subdomain_data=domain_tags, metadata={"quadrature_degree": qdeg})
+            dx = ufl.Measure("dx", domain=msh, subdomain_data=domain_tags, metadata={"quadrature_degree": qdeg, "quadrature_rule": qrule})
 
         if mt_data[1] is not None:
             ds = ufl.Measure(
                 "ds",
                 domain=msh,
                 subdomain_data=mt_data[1],
-                metadata={"quadrature_degree": qdeg},
+                metadata={"quadrature_degree": qdeg, "quadrature_rule": "default"},
             )
         else:
             ds = None
@@ -236,7 +236,7 @@ class IO:
                 "dS",
                 domain=msh,
                 subdomain_data=mt_data[1],
-                metadata={"quadrature_degree": qdeg},
+                metadata={"quadrature_degree": qdeg, "quadrature_rule": "default"},
             )
         else:
             dS = None
@@ -274,7 +274,7 @@ class IO:
                 sorter_facets_bc = np.argsort(facets_bc_indices)
 
                 facet_tag = mesh.meshtags(msh, codim, facets_bc_indices[sorter_facets_bc], facets_bc_markers[sorter_facets_bc])
-                ds_loc = ufl.Measure("ds", domain=msh, subdomain_data=facet_tag, metadata={"quadrature_degree": qdeg})
+                ds_loc = ufl.Measure("ds", domain=msh, subdomain_data=facet_tag, metadata={"quadrature_degree": qdeg, "quadrature_rule": "default"})
 
                 bmeasures.append(ds_loc)
 
@@ -754,7 +754,7 @@ class IO_fsi(IO):
 
 
     # create domain and boundary integration measures
-    def create_integration_measures(self, msh, sids, fids, iids, qdeg, bcdict=None):
+    def create_integration_measures(self, msh, sids, fids, iids, qdeg, qrule, bcdict=None):
         self.dom_solid, self.dom_fluid, self.surf_interf = (
             sids,
             fids,
@@ -813,7 +813,7 @@ class IO_fsi(IO):
         sorter_domain_indices = np.argsort(domain_indices)
 
         domain_tags = mesh.meshtags(msh, self.mesh.topology.dim, domain_indices[sorter_domain_indices], domain_markers[sorter_domain_indices])
-        self.dx = ufl.Measure("dx", domain=msh, subdomain_data=domain_tags, metadata={"quadrature_degree": qdeg})
+        self.dx = ufl.Measure("dx", domain=msh, subdomain_data=domain_tags, metadata={"quadrature_degree": qdeg, "quadrature_rule": qrule})
 
         # now take care of the global ds measure...
         integration_entities = []
@@ -871,7 +871,7 @@ class IO_fsi(IO):
             "ds",
             domain=msh,
             subdomain_data=integration_entities,
-            metadata={"quadrature_degree": qdeg},
+            metadata={"quadrature_degree": qdeg, "quadrature_rule": "default"},
         )
 
         # NOTE: "internal" dS measure cannot be properly used with integration_entities,
@@ -880,12 +880,12 @@ class IO_fsi(IO):
             "dS",
             domain=msh,
             subdomain_data=self.mt_b,
-            metadata={"quadrature_degree": qdeg},
+            metadata={"quadrature_degree": qdeg, "quadrature_rule": "default"},
         )
         self.dSfull = ufl.Measure(
             "dS",
             domain=msh,
-            metadata={"quadrature_degree": qdeg},
+            metadata={"quadrature_degree": qdeg, "quadrature_rule": "default"},
         )
 
         self.bmeasures = [self.ds, self.dS, self.dSfull]

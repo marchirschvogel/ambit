@@ -48,6 +48,7 @@ def test_main():
         "order_disp": 2,
         "order_pres": 1,
         "quad_degree": 5,
+        "quad_rule": "xiao_gimbutas",  # new default for quadratic tets since dolfinx v12 ...
         "incompressibility": "nearly",
         "bulkmod": 1e6,
     }
@@ -99,9 +100,9 @@ def test_main():
     u_corr = np.zeros(3 * len(check_node))
 
     ## correct results
-    u_corr[0] = 6.2559609940771665e-01  # x
-    u_corr[1] = 1.6294285193894000e-02  # y
-    u_corr[2] = -1.6267010564912726e-02  # z
+    u_corr[0] = 6.2558758710133733E-01  # x
+    u_corr[1] = 1.6289481993082666E-02  # y
+    u_corr[2] = -1.6262519381718292E-02  # z
 
     check1 = ambit_fe.resultcheck.results_check_node(
         problem.mp.pbs.u,

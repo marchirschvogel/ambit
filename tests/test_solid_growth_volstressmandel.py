@@ -40,7 +40,10 @@ def test_main():
 
     TIME_PARAMS = {"timint": "static"}
 
-    FEM_PARAMS = {"order_disp": 1, "quad_degree": 1, "incompressibility": "no"}
+    FEM_PARAMS = {"order_disp": 1,
+                  "quad_degree": 1,
+                  "quad_rule": "default",
+                  "incompressibility": "no"}
 
     MATERIALS = {
         "MAT1": {

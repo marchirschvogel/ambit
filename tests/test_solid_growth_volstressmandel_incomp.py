@@ -44,6 +44,7 @@ def test_main():
         "order_disp": 2,
         "order_pres": 1,
         "quad_degree": 5,
+        "quad_rule": "default",
         "incompressibility": "full",
     }
 
