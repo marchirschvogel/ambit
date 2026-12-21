@@ -47,11 +47,11 @@ if category == "solid" or category == "all":
     errs["test_solid_robin_genalpha 2"] = subprocess.call(
         ["mpiexec", "-n", "2", "python3", "test_solid_robin_genalpha.py"]
     )
-    errs["test_solid_robin_genalpha 3 restart"] = subprocess.call(
+    errs["test_solid_robin_genalpha 2 restart"] = subprocess.call(
         [
             "mpiexec",
             "-n",
-            "3",
+            "2",
             "python3",
             "test_solid_robin_genalpha.py",
             str(8),

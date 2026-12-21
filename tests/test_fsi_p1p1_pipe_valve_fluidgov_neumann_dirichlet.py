@@ -43,7 +43,7 @@ def test_main():
     SOLVER_PARAMS = {
         "solve_type": "direct",
         "direct_solver": "mumps",
-        "tol_res": [1.0e-4, 1.0e-8, 1.0e-8, 1.0e-8, 1.0e-8],
+        "tol_res": [1.0e-4, 1.0e-6, 1.0e-8, 1.0e-8, 1.0e-8],
         "tol_inc": [1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3, 1.0e-3],
     }
 

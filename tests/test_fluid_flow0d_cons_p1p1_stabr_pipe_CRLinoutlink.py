@@ -1,4 +1,4 @@
-# #!/usr/bin/env python3
+#!/usr/bin/env python3
 
 """
 Transient incompressible Navier-Stokes flow in a pipe with two separate regions connected via a 0D model

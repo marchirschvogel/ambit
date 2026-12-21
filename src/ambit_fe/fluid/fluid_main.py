@@ -2928,14 +2928,16 @@ class FluidmechanicsProblem(problem_base):
             r_local.set(0.0)
         fem.petsc.assemble_vector(self.r_p, self.res_p)
         if self.num_dupl > 1:
-            for j in range(self.num_dupl):
-                fem.petsc.apply_lifting(
-                    self.r_p,
-                    [self.jac_pp[j]],
-                    [self.dbcs_pres],
-                    x0=[self.p_[j].x.petsc_vec],
-                    alpha=-1.0,
-                )
+            if bool(self.dbcs_pres):
+                raise RuntimeError("Double-check setting pressure DBCs on split pressure mesh!")
+                for j in range(self.num_dupl):
+                    fem.petsc.apply_lifting(
+                        self.r_p,
+                        [self.jac_pp[j]],
+                        [self.dbcs_pres],
+                        x0=[self.p_[j].x.petsc_vec],
+                        alpha=-1.0,
+                    )
         else:
             fem.petsc.apply_lifting(
                 self.r_p,
@@ -2946,8 +2948,10 @@ class FluidmechanicsProblem(problem_base):
             )
         self.r_p.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
         if self.num_dupl > 1:
-            for j in range(self.num_dupl):
-                fem.petsc.set_bc(self.r_p, self.dbcs_pres, x0=self.p_[j].x.petsc_vec, alpha=-1.0)
+            if bool(self.dbcs_pres):
+                raise RuntimeError("Double-check setting pressure DBCs on split pressure mesh!")
+                for j in range(self.num_dupl):
+                    fem.petsc.set_bc(self.r_p, self.dbcs_pres, x0=self.p_[j].x.petsc_vec, alpha=-1.0)
         else:
             fem.petsc.set_bc(self.r_p, self.dbcs_pres, x0=self.p.x.petsc_vec, alpha=-1.0)
 
