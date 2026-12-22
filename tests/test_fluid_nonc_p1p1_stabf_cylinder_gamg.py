@@ -5,7 +5,7 @@ steady incompressible Navier-Stokes flow in a cylinder with axial Neumann and tw
 - stabilized P1P1 elements for velocity and pressure
 - Backward-Euler time stepping scheme
 - 2 material domains in fluid (w/ same parameters though)
-- GAMG additive Schwarz preconditioner
+- GAMG with Additive Schwarz preconditioner option
 """
 
 import ambit_fe

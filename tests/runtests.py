@@ -283,6 +283,15 @@ if category == "fluid" or category == "all":
             "test_fluid_nonc_p1p1_stabf_cylinder_gamg.py",
         ]
     )
+    errs["test_fluid_nonc_p1p1_stabf_cylinder_gasm 4"] = subprocess.call(
+        [
+            "mpiexec",
+            "-n",
+            "4",
+            "python3",
+            "test_fluid_nonc_p1p1_stabf_cylinder_gasm.py",
+        ]
+    )
 
     errs["test_fluid_constraint_nonc_p1p1_stabr_cylinder 3"] = subprocess.call(
         [
