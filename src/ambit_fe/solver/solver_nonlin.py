@@ -375,6 +375,8 @@ class solver_nonlinear:
                 self.ksp[npr].setInitialGuessNonzero(False)
                 self.ksp[npr].setNormType(self.linnormtype)
 
+                single_block = False
+
                 # block iterative method
                 if self.nfields[npr] > 1:
                     self.iset[npr] = self.pb[npr].get_solver_index_sets(isoptions=self.iset_options)
@@ -556,20 +558,24 @@ class solver_nonlinear:
 
                     # plain AMG for block problem (there could be cases where this is worth a try...)
                     elif self.block_precond[npr] == "amg":
+                        single_block = True
                         self.ksp[npr].getPC().setType("hypre")
                         self.ksp[npr].getPC().setHYPREType("boomeramg")
 
                     elif self.block_precond[npr] == "gamg":
+                        single_block = True
                         self.ksp[npr].getPC().setType("gamg")
                         self.ksp[npr].getPC().setGAMGType("agg")  # can be overridden by petsc_options
                         self.ksp[npr].getPC().setGAMGSmooths(0)  # can be overridden by petsc_options
 
                     elif self.block_precond[npr] == "asm":  # Additive Schwarz Method
+                        single_block = True
                         self.ksp[npr].getPC().setType("asm")
                         self.ksp[npr].getPC().setASMType(PETSc.PC.ASMType.RESTRICT)  # can be overridden by petsc_options
                         self.ksp[npr].getPC().setASMOverlap(1)  # can be overridden by petsc_options
 
                     elif self.block_precond[npr] == "gasm":  # Generalized Additive Schwarz Method
+                        single_block = True
                         self.ksp[npr].getPC().setType("gasm")
                         self.ksp[npr].getPC().setGASMType(PETSc.PC.GASMType.RESTRICT)  # can be overridden by petsc_options
                         self.ksp[npr].getPC().setGASMOverlap(1)  # can be overridden by petsc_options
@@ -608,16 +614,6 @@ class solver_nonlinear:
                         self.ksp[npr].getPC().setType("hypre")
                         self.ksp[npr].getPC().setHYPREType("boomeramg")
 
-                    # set additional PETSc options for single-field preconditioner
-                    if "petsc_options" in self.precond_fields[npr][0].keys():
-                        opt_dict = self.precond_fields[npr][0]["petsc_options"]
-                        prefix = f"prec_field_{npr}_"
-                        self.ksp[npr].setOptionsPrefix(prefix)
-                        opts = PETSc.Options(prefix)
-                        for o in opt_dict:
-                            opts.setValue(o, opt_dict[o])
-                        self.ksp[npr].getPC().setFromOptions()
-
                     else:
                         raise ValueError("Currently, only 'amg' is supported as single-field preconditioner.")
 
@@ -629,6 +625,17 @@ class solver_nonlinear:
                     max_it=self.maxliniter,
                 )
                 self.ksp[npr].setMonitor(lambda ksp, its, rnorm: self.solutils.print_linear_iter(its, rnorm))
+
+                # set additional PETSc options for single-field preconditioner
+                if self.nfields[npr] == 1 or single_block:
+                    if "petsc_options" in self.precond_fields[npr][0].keys():
+                        opt_dict = self.precond_fields[npr][0]["petsc_options"]
+                        prefix = f"prec_field_{npr}_"
+                        self.ksp[npr].setOptionsPrefix(prefix)
+                        opts = PETSc.Options(prefix)
+                        for o in opt_dict:
+                            opts.setValue(o, opt_dict[o])
+                        self.ksp[npr].getPC().setFromOptions()
 
                 # set some additional PETSc options for the solver
                 if self.petsc_options_ksp[npr] is not None:
