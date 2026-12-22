@@ -608,6 +608,16 @@ class solver_nonlinear:
                         self.ksp[npr].getPC().setType("hypre")
                         self.ksp[npr].getPC().setHYPREType("boomeramg")
 
+                    # set additional PETSc options for single-field preconditioner
+                    if "petsc_options" in self.precond_fields[npr][0].keys():
+                        opt_dict = self.precond_fields[npr][0]["petsc_options"]
+                        prefix = f"prec_field_{npr}_"
+                        self.ksp[npr].setOptionsPrefix(prefix)
+                        opts = PETSc.Options(prefix)
+                        for o in opt_dict:
+                            opts.setValue(o, opt_dict[o])
+                        self.ksp[npr].getPC().setFromOptions()
+
                     else:
                         raise ValueError("Currently, only 'amg' is supported as single-field preconditioner.")
 
@@ -619,16 +629,6 @@ class solver_nonlinear:
                     max_it=self.maxliniter,
                 )
                 self.ksp[npr].setMonitor(lambda ksp, its, rnorm: self.solutils.print_linear_iter(its, rnorm))
-
-                # set additional PETSc options for single-field preconditioner
-                if "petsc_options" in self.precond_fields[npr][0].keys():
-                    opt_dict = self.precond_fields[npr][0]["petsc_options"]
-                    prefix = f"prec_field_{npr}_"
-                    self.ksp[npr].setOptionsPrefix(prefix)
-                    opts = PETSc.Options(prefix)
-                    for o in opt_dict:
-                        opts.setValue(o, opt_dict[o])
-                    self.ksp[npr].getPC().setFromOptions()
 
                 # set some additional PETSc options for the solver
                 if self.petsc_options_ksp[npr] is not None:
