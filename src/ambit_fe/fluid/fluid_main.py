@@ -2119,7 +2119,6 @@ class FluidmechanicsProblem(problem_base):
                         self.dx_p[j](M),
                         F=self.alevar["Fale"],
                         chi=self.phasevar["chi"],
-                        rp=self.scheme_type["res_p"],
                     )
                     self.deltaW_p_old[n] += self.vf.stab_pspg(
                         self.scale_pspg,
@@ -2130,7 +2129,6 @@ class FluidmechanicsProblem(problem_base):
                         self.dx_p[j](M),
                         F=self.alevar["Fale_old"],
                         chi=self.phasevar["chi_old"],
-                        rp=self.scheme_type["res_p"],
                     )
                     self.deltaW_p_mid[n] += self.vf.stab_pspg(
                         self.scale_pspg,
@@ -2141,7 +2139,6 @@ class FluidmechanicsProblem(problem_base):
                         self.dx_p[j](M),
                         F=self.alevar["Fale_mid"],
                         chi=self.phasevar["chi_mid"],
-                        rp=self.scheme_type["res_p"],
                     )
 
                 if self.have_cip:
@@ -2301,7 +2298,6 @@ class FluidmechanicsProblem(problem_base):
                             self.dx(M),
                             F=self.alevar["Fale"],
                             chi=self.phasevar["chi"],
-                            rp=self.scheme_type["res_p"],
                         )
                     if self.have_supg:
                     # SUPG term only for kinetic prestress...
@@ -2631,7 +2627,6 @@ class FluidmechanicsProblem(problem_base):
                     self.dx_p[j](M),
                     F=self.alevar["Fale"],
                     chi=self.phasevar["chi"],
-                    rp=self.scheme_type["res_p"],
                 )
             if self.have_lsic:
                 p_stab_lsic_all += self.vf.stab_lsic(

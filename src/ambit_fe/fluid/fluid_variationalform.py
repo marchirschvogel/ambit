@@ -219,12 +219,11 @@ class variationalform(variationalform_base):
         else:
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_v) * v, res_v_strong) * ddomain
 
-    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None, rp="full"):
+    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None):
         if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         elif self.continuity_formulation=="reduced":
-            if rp=="full_conequiv": rho_ = sum(rho) / len(rho)
-            else: rho_ = self.get_density(rho, chi=chi)
+            rho_ = sum(rho) / len(rho)
             return sc * (1.0/rho_)*ufl.dot(tau_m * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
@@ -606,13 +605,12 @@ class variationalform_ale(variationalform):
         else:
             return sc * ufl.dot(tau_m * ufl.grad(tstfnc_v) * ufl.inv(F) * vel, res_v_strong) * ddomain
 
-    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None, rp="full"):
+    def stab_pspg(self, sc, tstfnc_p, res_v_strong, tau_m, rho, ddomain, F=None, chi=None):
         # NOTE: J=det(F) already included in res_v_strong
         if self.continuity_formulation=="conservative" or self.continuity_formulation=="advective":
             return sc * ufl.dot(tau_m * ufl.inv(F).T * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         elif self.continuity_formulation=="reduced":
-            if rp=="full_conequiv": rho_ = sum(rho) / len(rho)
-            else: rho_ = self.get_density(rho, chi=chi)
+            rho_ = sum(rho) / len(rho)
             return sc * (1.0/rho_)*ufl.dot(tau_m * ufl.inv(F).T * ufl.grad(tstfnc_p), res_v_strong) * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
