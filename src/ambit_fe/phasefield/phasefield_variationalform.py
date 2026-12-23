@@ -102,12 +102,13 @@ class variationalform(variationalform_base):
         rho_ = self.get_density(rho, chi=chi)
         return sc * tau_m * (phi/rho_) * ufl.dot(ufl.grad(tstfnc_phi), res_v_strong) * ddomain
 
-    def stab_rbvms_pprime(self, sc, tstfnc_phi, alpha, M, res_c, tau_c, rho, ddomain, cont_form, F=None):
+    def stab_rbvms_pprime(self, sc, tstfnc_phi, alpha, M, res_c, tau_c, rho, ddomain, cont_form, F=None, chi=None, rp="full"):
         if cont_form=="conservative" or cont_form=="advective":
             return sc * alpha * tau_c * ufl.div(M * ufl.grad(tstfnc_p)) * res_c * ddomain
         elif cont_form=="reduced":
-            rho_bar = sum(rho) / len(rho)
-            return sc * alpha * tau_c * ufl.div(M * ufl.grad(tstfnc_p)) * rho_bar * res_c * ddomain
+            if rp=="full_conequiv": rho_ = sum(rho) / len(rho)
+            else: rho_ = self.get_density(rho, chi=chi)
+            return sc * alpha * tau_c * ufl.div(M * ufl.grad(tstfnc_p)) * rho_ * res_c * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
 
@@ -216,13 +217,14 @@ class variationalform_ale(variationalform):
         rho_ = self.get_density(rho, chi=chi)
         return sc * tau_m * (phi/rho_) * ufl.dot(ufl.inv(F).T*ufl.grad(tstfnc_phi), res_v_strong) * ddomain
 
-    def stab_rbvms_pprime(self, sc, tstfnc_phi, alpha, M, res_c, tau_c, rho, ddomain, cont_form, F=None):
+    def stab_rbvms_pprime(self, sc, tstfnc_phi, alpha, M, res_c, tau_c, rho, ddomain, cont_form, F=None, chi=None, rp="full"):
         # NOTE: J=det(F) already included in res_c
         if cont_form=="conservative" or cont_form=="advective":
             return sc * alpha * tau_c * ufl.inner(ufl.grad(M * ufl.inv(F).T * ufl.grad(tstfnc_phi)), ufl.inv(F).T) * res_c * ddomain
         elif cont_form=="reduced":
-            rho_bar = sum(rho) / len(rho)
-            return sc * alpha * tau_c * ufl.inner(ufl.grad(M * ufl.inv(F).T * ufl.grad(tstfnc_phi)), ufl.inv(F).T) * rho_bar * res_c * ddomain
+            if rp=="full_conequiv": rho_ = sum(rho) / len(rho)
+            else: rho_ = self.get_density(rho, chi=chi)
+            return sc * alpha * tau_c * ufl.inner(ufl.grad(M * ufl.inv(F).T * ufl.grad(tstfnc_phi)), ufl.inv(F).T) * rho_ * res_c * ddomain
         else:
             raise ValueError("Unknown fluid continuity formulation!")
 

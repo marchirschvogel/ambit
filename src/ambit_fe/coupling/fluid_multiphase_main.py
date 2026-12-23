@@ -225,6 +225,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         self.pbf.rho[n],
                         self.pbf.dx(M),
                         F=self.pbf.alevar["Fale"],
+                        chi=self.pbf.phasevar["chi"],
+                        rp=self.pbf.scheme_type["res_p"],
                     )
                     self.deltaW_int_stabredch_old += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
@@ -234,6 +236,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         self.pbf.rho[n],
                         self.pbf.dx(M),
                         F=self.pbf.alevar["Fale_old"],
+                        chi=self.pbf.phasevar["chi_old"],
+                        rp=self.pbf.scheme_type["res_p"],
                     )
                     self.deltaW_int_stabredch_mid += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
@@ -243,6 +247,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         self.pbf.rho[n],
                         self.pbf.dx(M),
                         F=self.pbf.alevar["Fale_mid"],
+                        chi=self.pbf.phasevar["chi_mid"],
+                        rp=self.pbf.scheme_type["res_p"],
                     )
 
                     if self.pbf.full_rbvms_coupled:
@@ -265,6 +271,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                                 self.pbf.rho[n],
                                 self.pbf.dx_p[j](M),
                                 F=self.pbf.alevar["Fale"],
+                                chi=self.pbf.chi_m,
+                                rp=self.pbf.scheme_type["res_p"],
                             )
                         )
                         self.weakform_stab_rbvms_pprime_reduced_old.append(
@@ -278,6 +286,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                                 self.pbf.rho[n],
                                 self.pbf.dx_p[j](M),
                                 F=self.pbf.alevar["Fale_old"],
+                                chi=self.pbf.chi_m_old,
+                                rp=self.pbf.scheme_type["res_p"],
                             )
                         )
                         self.weakform_stab_rbvms_pprime_reduced_mid.append(
@@ -291,6 +301,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                                 self.pbf.rho[n],
                                 self.pbf.dx_p[j](M),
                                 F=self.pbf.alevar["Fale_mid"],
+                                chi=self.pbf.chi_m_mid,
+                                rp=self.pbf.scheme_type["res_p"],
                             )
                         )
 
@@ -350,6 +362,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         self.pbf.dx(M),
                         self.pbf.continuity_formulation,
                         F=self.pbf.alevar["Fale"],
+                        chi=self.pbf.phasevar["chi"],
+                        rp=self.pbf.scheme_type["res_p"],
                     )
                     self.weakform_stab_rbvms_pprime_coup_old += self.pbp.vf.stab_rbvms_pprime(
                         self.pbf.scale_lsic,
@@ -362,6 +376,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         self.pbf.dx(M),
                         self.pbf.continuity_formulation,
                         F=self.pbf.alevar["Fale_old"],
+                        chi=self.pbf.phasevar["chi_old"],
+                        rp=self.pbf.scheme_type["res_p"],
                     )
 
         # add capillary force to fluid momentum
@@ -480,6 +496,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
             #             self.pbf.rho[n],
             #             self.pbf.dx_p[j](M),
             #             F=self.pbf.alevar["Fale_mid"],
+            #             rp=self.pbf.scheme_type["res_p"],
             #         )
             #     p_stab_pscale_all += self.pbp.vf.stab_rbvms_pprime(
             #         self.pbf.scale_lsic,
@@ -492,6 +509,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
             #         self.pbf.dx(M),
             #         self.pbf.continuity_formulation,
             #         F=self.pbf.alevar["Fale"],
+            #         chi=self.pbf.phasevar["chi"],
+            #         rp=self.pbf.scheme_type["res_p"],
             #     )
             p_stab_vscale_all += self.pbp.vf.stab_rbvms_vprime(
                 self.pbf.scale_supg,
