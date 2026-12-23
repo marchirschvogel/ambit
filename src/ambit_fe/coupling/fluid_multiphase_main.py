@@ -195,7 +195,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
             self.weakform_stab_rbvms_vprime_coup, self.weakform_stab_rbvms_vprime_coup_old = ufl.as_ufl(0), ufl.as_ufl(0)
             self.weakform_stab_rbvms_pprime_coup, self.weakform_stab_rbvms_pprime_coup_old = ufl.as_ufl(0), ufl.as_ufl(0)
             # first do case of reduced mass residual, which needs an extra LSIC term
-            if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_conequiv"):
+            if self.pbf.continuity_formulation=="reduced" and self.pbf.scheme_type["res_p"] != "reduced":
                 self.deltaW_int_stabredch, self.deltaW_int_stabredch_old, self.deltaW_int_stabredch_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
                 res_p_ch, res_p_ch_old, res_p_ch_mid = [None]*self.pbf.num_domains, [None]*self.pbf.num_domains, [None]*self.pbf.num_domains
                 self.weakform_stab_rbvms_pprime_reduced, self.weakform_stab_rbvms_pprime_reduced_old, self.weakform_stab_rbvms_pprime_reduced_mid = [], [], []
@@ -214,6 +214,8 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         res_p_ch[n] = -self.pbf.alpha[n] * self.pbp.vf.res_phi_strong_dt_advec(self.pbp.Jphidot, self.pbp.phi, v=self.pbf.v, w=self.pbf.alevar["w"], F=self.pbf.alevar["Fale"])
                         res_p_ch_old[n] = -self.pbf.alpha_old[n] * self.pbp.vf.res_phi_strong_dt_advec(self.pbp.Jphidot_old, self.pbp.phi_old, v=self.pbf.v_old, w=self.pbf.alevar["w_old"], F=self.pbf.alevar["Fale_old"])
                         res_p_ch_mid[n] = -self.pbf.alpha_mid[n] * self.pbp.vf.res_phi_strong_dt_advec(Jphidot_mid_fluid, self.pbf.phasevar["phi_mid"], v=self.pbf.vel_mid, w=self.pbf.alevar["w_mid"], F=self.pbf.alevar["Fale_mid"])
+                    else:
+                        raise ValueError("Unknown value for res_p. Choose either 'full' or 'full_conequiv'.")
 
                     self.deltaW_int_stabredch += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
@@ -373,7 +375,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
         # add missing LSIC term from reduced mass version - in case full stabilization scheme is used
         if self.pbf.stabilization is not None:
             if self.pbf.have_lsic:
-                if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_conequiv"):
+                if self.pbf.continuity_formulation=="reduced" and self.pbf.scheme_type["res_p"] != "reduced":
                     # NOTE: Positive sign, in contrast to weak contribution - integration by parts!
                     if self.pbf.ti.res_eval == "trap":
                         self.pbf.weakform_v += self.pbf.timefac * self.deltaW_int_stabredch + (1.0 - self.pbf.timefac) * self.deltaW_int_stabredch_old
