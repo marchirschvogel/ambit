@@ -80,6 +80,10 @@ class variationalform(variationalform_base):
     def res_phi_strong_advec(self, phi, v=None, w=None, F=None):
         return ufl.div(phi*v)
 
+    def res_phi_strong_dt_advec(self, jphidot, phi, v=None, w=None, F=None):
+        J = ufl.det(F)
+        return jphidot + ufl.div(phi*v)
+
     # SUPG advection stabilization
     def stab_supg(
         self,
@@ -187,6 +191,10 @@ class variationalform_ale(variationalform):
     def res_phi_strong_advec(self, phi, v=None, w=None, F=None):
         J = ufl.det(F)
         return ufl.div(J*ufl.inv(F)*phi*(v-w))
+
+    def res_phi_strong_dt_advec(self, jphidot, phi, v=None, w=None, F=None):
+        J = ufl.det(F)
+        return jphidot + ufl.div(J*ufl.inv(F)*phi*(v-w))
 
     # SUPG advection stabilization
     def stab_supg(
