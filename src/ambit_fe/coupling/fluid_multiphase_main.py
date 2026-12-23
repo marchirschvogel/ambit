@@ -195,7 +195,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
             self.weakform_stab_rbvms_vprime_coup, self.weakform_stab_rbvms_vprime_coup_old = ufl.as_ufl(0), ufl.as_ufl(0)
             self.weakform_stab_rbvms_pprime_coup, self.weakform_stab_rbvms_pprime_coup_old = ufl.as_ufl(0), ufl.as_ufl(0)
             # first do case of reduced mass residual, which needs an extra LSIC term
-            if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk"):
+            if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_conequiv"):
                 self.deltaW_int_stabredch, self.deltaW_int_stabredch_old, self.deltaW_int_stabredch_mid = ufl.as_ufl(0), ufl.as_ufl(0), ufl.as_ufl(0)
                 self.weakform_stab_rbvms_pprime_reduced, self.weakform_stab_rbvms_pprime_reduced_old, self.weakform_stab_rbvms_pprime_reduced_mid = [], [], []
                 for n, M in enumerate(self.pbf.domain_ids):
@@ -203,32 +203,26 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         j = 0
                     else:
                         j = n
-                    if self.pbf.scheme_type["res_p"] == "full":
-                        res_p_ch = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), F=self.pbf.alevar["Fale"])
-                        res_p_ch_old = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_old[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), F=self.pbf.alevar["Fale_old"])
-                        res_p_ch_mid = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_mid[n], self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), F=self.pbf.alevar["Fale_mid"])
+
+                    res_p_ch = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), F=self.pbf.alevar["Fale"])
+                    res_p_ch_old = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_old[n], self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), F=self.pbf.alevar["Fale_old"])
+                    res_p_ch_mid = self.pbf.vf.res_p_strong_reduced_ch(self.pbf.alpha_mid[n], self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), F=self.pbf.alevar["Fale_mid"])
+
+                    if self.pbf.scheme_type["res_p"] == "full_conequiv":  # reconstructed full mass residual
+                        # NOTE: drho/rho_bar = -self.pbf.alpha[n]
+                        Jphidot_mid_fluid = self.pbf.timefac_m * self.pbp.Jphidot + (1.0 - self.pbf.timefac_m) * self.pbp.Jphidot_old  # NOTE: Need fluid midpoint here!
+                        res_phi_strong_ce_f = -self.pbf.alpha[n] * self.pbp.vf.res_phi_strong(self.pbp.Jphidot, self.pbp.phi, self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), v=self.pbf.v, w=self.pbf.alevar["w"], F=self.pbf.alevar["Fale"])
+                        res_phi_strong_ce_f_old = -self.pbf.alpha_old[n] * self.pbp.vf.res_phi_strong(self.pbp.Jphidot_old, self.pbp.phi_old, self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), v=self.pbf.v_old, w=self.pbf.alevar["w_old"], F=self.pbf.alevar["Fale_old"])
+                        res_phi_strong_ce_f_mid = -self.pbf.alpha_mid[n] * self.pbp.vf.res_phi_strong(Jphidot_mid_fluid, self.pbf.phasevar["phi_mid"], self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), v=self.pbf.vel_mid, w=self.pbf.alevar["w_mid"], F=self.pbf.alevar["Fale_mid"])
                     else:
-                        res_p_ch = ufl.as_ufl(0)
-                        res_p_ch_old = ufl.as_ufl(0)
-                        res_p_ch_mid = ufl.as_ufl(0)
-                    rho = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c)
-                    rho_old = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c_old)
-                    rho_mid = self.pbf.vf.get_density(self.pbf.rho[n], chi=self.pbf.chi_c_mid)
-                    drho = ufl.diff(rho, self.pbp.phi)
-                    drho_old = ufl.diff(rho_old, self.pbp.phi_old)
-                    drho_mid = ufl.diff(rho_mid, self.pbf.phasevar["phi_mid"])
-
-                    rho_bar = sum(self.pbf.rho[n]) / len(self.pbf.rho[n])
-
-                    Jphidot_mid_fluid = self.pbf.timefac_m * self.pbp.Jphidot + (1.0 - self.pbf.timefac_m) * self.pbp.Jphidot_old  # NOTE: Need fluid midpoint here!
-                    res_phi_strong = self.pbp.vf.res_phi_strong(self.pbp.Jphidot, self.pbp.phi, self.pbp.ma[n].diffusive_flux(self.pbp.mu, self.pbp.phi, p=self.pbf.p_[j], F=self.pbf.alevar["Fale"], alpha=self.pbf.alpha[n]), v=self.pbf.v, w=self.pbf.alevar["w"], F=self.pbf.alevar["Fale"])
-                    res_phi_strong_old = self.pbp.vf.res_phi_strong(self.pbp.Jphidot_old, self.pbp.phi_old, self.pbp.ma[n].diffusive_flux(self.pbp.mu_old, self.pbp.phi_old, p=self.pbf.p_old_[j], F=self.pbf.alevar["Fale_old"], alpha=self.pbf.alpha_old[n]), v=self.pbf.v_old, w=self.pbf.alevar["w_old"], F=self.pbf.alevar["Fale_old"])
-                    res_phi_strong_mid = self.pbp.vf.res_phi_strong(Jphidot_mid_fluid, self.pbp.phi_mid, self.pbp.ma[n].diffusive_flux(self.pbf.phasevar["mu_mid"], self.pbf.phasevar["phi_mid"], p=self.pbf.pf_mid_[j], F=self.pbf.alevar["Fale_mid"], alpha=self.pbf.alpha_mid[n]), v=self.pbf.vel_mid, w=self.pbf.alevar["w_mid"], F=self.pbf.alevar["Fale_mid"])
+                        res_phi_strong_ce_f = ufl.as_ufl(0)
+                        res_phi_strong_ce_f_old = ufl.as_ufl(0)
+                        res_phi_strong_ce_f_mid = ufl.as_ufl(0)
 
                     self.deltaW_int_stabredch += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
                         self.pbf.var_v,
-                        res_p_ch + (drho/rho_bar) * res_phi_strong,  # reconstructed full mass residual
+                        res_p_ch + res_phi_strong_ce_f,
                         self.pbf.tau_c[n],
                         self.pbf.rho[n],
                         self.pbf.dx(M),
@@ -237,7 +231,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                     self.deltaW_int_stabredch_old += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
                         self.pbf.var_v,
-                        res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old,  # reconstructed full mass residual
+                        res_p_ch_old + res_phi_strong_ce_f_old,
                         self.pbf.tau_c_old[n],
                         self.pbf.rho[n],
                         self.pbf.dx(M),
@@ -246,7 +240,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                     self.deltaW_int_stabredch_mid += self.pbf.vf.stab_lsic(
                         self.pbf.scale_lsic,
                         self.pbf.var_v,
-                        res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid,  # reconstructed full mass residual
+                        res_p_ch_mid + res_phi_strong_ce_f_mid,
                         self.pbf.tau_c_mid[n],
                         self.pbf.rho[n],
                         self.pbf.dx(M),
@@ -255,9 +249,9 @@ class FluidmechanicsMultiphaseProblem(problem_base):
 
                     if self.pbf.full_rbvms_coupled:
                         # additional LSIC term to reduced / Brunk continuity
-                        res_mass = self.pbf.residual_p_strong[n] + res_p_ch + (drho/rho_bar) * res_phi_strong
-                        res_mass_old = self.pbf.residual_p_strong_old[n] + res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old
-                        res_mass_mid = self.pbf.residual_p_strong_mid[n] + res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid
+                        res_mass = self.pbf.residual_p_strong[n] + res_p_ch + res_phi_strong_ce_f
+                        res_mass_old = self.pbf.residual_p_strong_old[n] + res_p_ch_old + res_phi_strong_ce_f_old
+                        res_mass_mid = self.pbf.residual_p_strong_mid[n] + res_p_ch_mid + res_phi_strong_ce_f_mid
                         df = list(self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"].keys())[0]
                         mob = self.pbp.ma[n].mobility(self.pbp.phi, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
                         mob_old = self.pbp.ma[n].mobility(self.pbp.phi_old, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
@@ -337,11 +331,12 @@ class FluidmechanicsMultiphaseProblem(problem_base):
                         res_mass_old = self.pbf.residual_p_strong_old[n]
                         res_mass_mid = self.pbf.residual_p_strong_mid[n]
                     elif self.pbf.continuity_formulation=="reduced":
-                        res_mass = self.pbf.residual_p_strong[n] + res_p_ch + (drho/rho_bar) * res_phi_strong
-                        res_mass_old = self.pbf.residual_p_strong_old[n] + res_p_ch_old + (drho_old/rho_bar) * res_phi_strong_old
-                        res_mass_mid = self.pbf.residual_p_strong_mid[n] + res_p_ch_mid + (drho_mid/rho_bar) * res_phi_strong_mid
+                        res_mass = self.pbf.residual_p_strong[n] + res_p_ch + res_phi_strong_ce_f
+                        res_mass_old = self.pbf.residual_p_strong_old[n] + res_p_ch_old + res_phi_strong_ce_f_old
+                        res_mass_mid = self.pbf.residual_p_strong_mid[n] + res_p_ch_mid + res_phi_strong_ce_f_mid
                     else:
                         raise ValueError("Unknown fluid continuity formulation!")
+
                     df = list(self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"].keys())[0]
                     mob = self.pbp.ma[n].mobility(self.pbp.phi, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
                     mob_old = self.pbp.ma[n].mobility(self.pbp.phi_old, self.pbp.constitutive_models["MAT" + str(n + 1)]["diffusive_flux"][df])
@@ -382,7 +377,7 @@ class FluidmechanicsMultiphaseProblem(problem_base):
         # add missing LSIC term from reduced mass version - in case full stabilization scheme is used
         if self.pbf.stabilization is not None:
             if self.pbf.have_lsic:
-                if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_bulk"):
+                if self.pbf.continuity_formulation=="reduced" and (self.pbf.scheme_type["res_p"] == "full" or self.pbf.scheme_type["res_p"] == "full_conequiv"):
                     # NOTE: Positive sign, in contrast to weak contribution - integration by parts!
                     if self.pbf.ti.res_eval == "trap":
                         self.pbf.weakform_v += self.pbf.timefac * self.deltaW_int_stabredch + (1.0 - self.pbf.timefac) * self.deltaW_int_stabredch_old

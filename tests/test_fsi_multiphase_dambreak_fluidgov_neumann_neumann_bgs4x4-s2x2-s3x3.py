@@ -129,7 +129,7 @@ def test_main():
                                           "dscales": {"supg": stabscale_m, "pspg": stabscale_m, "cross": stabscale_m, "reysub": stabscale_m, "lsic": stabscale_c},
                                           "cscales": {"ct": 2.0, "cv": 2.0, "cnu": 4.0},
                                           "stab_params": "dt_vel_visc",
-                                          "scheme_type": {"res_v": "full", "res_p": "full"},
+                                          "scheme_type": {"res_v": "full", "res_p": "full_conequiv"},
                                           "symmetric": False,
                                         }}
 
