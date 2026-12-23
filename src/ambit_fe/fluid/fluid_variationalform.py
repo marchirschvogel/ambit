@@ -244,7 +244,6 @@ class variationalform(variationalform_base):
         else: rho_ = self.get_density(rho, chi=chi)
         return sc * alpha**2. * tau_c * ufl.div(M * ufl.grad(tstfnc_p)) * rho_ * res_c * ddomain
 
-
     # cross-stress from RBVMS stabilization
     def stab_cross(
         self,
@@ -258,7 +257,10 @@ class variationalform(variationalform_base):
         F=None,
         chi=None,
     ):
-        return sc * ufl.inner(tau_m * ufl.grad(tstfnc_v), ufl.outer(v, res_v_strong)) * ddomain
+        if self.momentum_formulation == "energy_split_skewsym":
+            return sc * 0.5 * tau_m * (ufl.inner(ufl.grad(tstfnc_v), ufl.outer(v, res_v_strong)) - ufl.inner(ufl.grad(v), ufl.outer(tstfnc_v, res_v_strong))) * ddomain
+        else:
+            return sc * ufl.inner(tau_m * ufl.grad(tstfnc_v), ufl.outer(v, res_v_strong)) * ddomain
 
     # Reynolds subgrid stress from RBVMS stabilization
     def stab_reysub(
@@ -646,8 +648,11 @@ class variationalform_ale(variationalform):
         F=None,
         chi=None,
     ):
-        vel = v - w # streamline direction should be relavive velocity in ALE
-        return sc * ufl.inner(tau_m * ufl.grad(tstfnc_v) * ufl.inv(F), ufl.outer(vel, res_v_strong)) * ddomain
+        vel = v - w  # streamline direction should be relavive velocity in ALE
+        if self.momentum_formulation == "energy_split_skewsym":
+            return sc * 0.5 * tau_m * (ufl.inner(ufl.grad(tstfnc_v) * ufl.inv(F), ufl.outer(vel, res_v_strong)) - ufl.inner(ufl.grad(vel) * ufl.inv(F), ufl.outer(tstfnc_v, res_v_strong))) * ddomain
+        else:
+            return sc * ufl.inner(tau_m * ufl.grad(tstfnc_v) * ufl.inv(F), ufl.outer(vel, res_v_strong)) * ddomain
 
     # Reynolds subgrid stress from RBVMS stabilization
     def stab_reysub(
